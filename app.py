@@ -98,13 +98,30 @@ def read_csv(path: Path, encoding: str = "utf-8-sig") -> tuple[list[str], list[d
             dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
         except csv.Error:
             dialect = csv.excel
-        reader = csv.DictReader(stream, dialect=dialect)
-        if not reader.fieldnames:
+        reader = csv.reader(stream, dialect=dialect)
+        raw_headers = next(reader, None)
+        if not raw_headers:
             raise ValueError("Impossible de trouver les en-têtes du CSV.")
-        headers = [header.strip() for header in reader.fieldnames]
+
+        # Les exports bancaires peuvent contenir plusieurs colonnes de même nom.
+        # On conserve la première telle quelle puis on numérote les suivantes.
+        headers = []
+        occurrences: dict[str, int] = {}
+        for raw_header in raw_headers:
+            header = raw_header.strip()
+            occurrence = occurrences.get(header, 0) + 1
+            occurrences[header] = occurrence
+            headers.append(header if occurrence == 1 else f"{header} ({occurrence})")
+
         rows = []
-        for row in reader:
-            rows.append({key.strip(): (value or "").strip() for key, value in row.items()})
+        for values in reader:
+            if not values or not any(value.strip() for value in values):
+                continue
+            values = values + [""] * (len(headers) - len(values))
+            rows.append({
+                header: (values[index] or "").strip()
+                for index, header in enumerate(headers)
+            })
         return headers, rows
 
 
@@ -263,9 +280,11 @@ class BudgetApp(tk.Tk):
         choices = [""] + self.headers
         for key, (_, combo) in self.mapping_vars.items():
             combo["values"] = choices
-        self.mapping_vars["date"][0].set(detect_column(self.headers, ("date", "opération", "value")))
-        self.mapping_vars["amount"][0].set(detect_column(self.headers, ("montant", "amount", "somme", "valeur")))
-        self.mapping_vars["label"][0].set(detect_column(self.headers, ("libellé", "libelle", "label", "description", "tiers")))
+        self.mapping_vars["date"][0].set(detect_column(self.headers, ("date opération", "date op", "date", "value")))
+        self.mapping_vars["amount"][0].set(detect_column(self.headers, ("montant", "amount", "somme", "solde", "valeur")))
+        self.mapping_vars["label"][0].set(detect_column(self.headers, (
+            "libellé suggéré", "libelle suggere", "label", "description", "tiers", "libellé", "libelle"
+        )))
         self.mapping_vars["category"][0].set(detect_column(self.headers, ("catég", "categ", "category")))
         self.file_label.config(text=f"{Path(path).name} · {len(self.source_rows)} lignes")
         self.status.set("Colonnes chargées. Vérifiez la correspondance puis cliquez sur Analyser.")

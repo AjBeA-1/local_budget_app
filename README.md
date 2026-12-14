@@ -24,4 +24,12 @@ La lecture du CSV et la génération du rapport sont entièrement locales. Aucun
 - Dates : `AAAA-MM-JJ`, `JJ/MM/AAAA`, `JJ-MM-AAAA`, `JJ.MM.AAAA`
 - Montants : `1234.56`, `1234,56`, `1 234,56`, `1234,56 €`, ou `(1234,56)`
 
-Le format exact du CSV pourra être ajouté à l’application lorsque vous le fournirez.
+## Format BoursoBank
+
+Le format suivant est pris en charge directement :
+
+```text
+"Date Opération";"Date Valeur";Libellé;"Libellé Suggéré";Catégorie;"Catégorie Parente";Solde;Commentaire;"Numéro Compte";"Libellé Compte";Solde;Pointage
+```
+
+Dans ce format, `Date Opération` est utilisée comme date, la première colonne `Solde` comme montant de l’opération, `Libellé Suggéré` comme libellé, et `Catégorie` comme catégorie. Les colonnes dupliquées sont automatiquement numérotées (`Solde (2)` pour le solde du compte).
