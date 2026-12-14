@@ -1624,12 +1624,19 @@ class BudgetApp(tk.Tk):
 
         normalized = normalize_label(label)
         merchant = merchant_key(label)
+        selected_exclusion_key = operation_exclusion_key(
+            selected["date"],
+            selected["amount"],
+            label,
+        )
         updated = {
             "labels": dict(self.learning["labels"]),
             "merchants": dict(self.learning["merchants"]),
-            "excluded_operations": list(
-                self.learning.get("excluded_operations", [])
-            ),
+            "excluded_operations": [
+                key
+                for key in self.learning.get("excluded_operations", [])
+                if key != selected_exclusion_key
+            ],
             "operation_categories": dict(
                 self.learning.get("operation_categories", {})
             ),
@@ -1695,12 +1702,19 @@ class BudgetApp(tk.Tk):
             selected["amount"],
             selected["label"],
         )
+        selected_exclusion_key = operation_exclusion_key(
+            selected["date"],
+            selected["amount"],
+            selected["label"],
+        )
         updated = {
             "labels": dict(self.learning.get("labels", {})),
             "merchants": dict(self.learning.get("merchants", {})),
-            "excluded_operations": list(
-                self.learning.get("excluded_operations", [])
-            ),
+            "excluded_operations": [
+                key
+                for key in self.learning.get("excluded_operations", [])
+                if key != selected_exclusion_key
+            ],
             "deleted_categories": list(
                 self.learning.get("deleted_categories", [])
             ),
