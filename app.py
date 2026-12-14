@@ -243,6 +243,19 @@ def rank_one_totals(
     }
 
 
+def root_category(
+    category: str,
+    hierarchy: dict[str, str],
+) -> str:
+    """Retourne la catégorie racine de rang 1."""
+    root = category
+    seen = {root}
+    while hierarchy.get(root) and hierarchy[root] not in seen:
+        seen.add(hierarchy[root])
+        root = hierarchy[root]
+    return root
+
+
 def pie_chart_html(
     title: str,
     totals: dict[str, float],
@@ -839,14 +852,14 @@ def build_report(
             categories[row["category"]] += -row["amount"]
         elif row["amount"] > 0 and row["category"] != "Revenus":
             categories[row["category"]] -= row["amount"]
-        elif row["amount"] > 0 and row["category"] == "Revenus":
-            income_categories[row["category"]] += row["amount"]
-
     hierarchy = hierarchy or {
         row["category"]: row["parent"]
         for row in rows
         if row.get("parent")
     }
+    for row in month_rows:
+        if row["amount"] > 0 and root_category(row["category"], hierarchy) == "Revenus":
+            income_categories[row["category"]] += row["amount"]
     category_rows = ""
     display_categories = category_display_entries(categories, hierarchy)
     max_category = max(
