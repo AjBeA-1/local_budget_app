@@ -15,10 +15,13 @@ La fenêtre permet de :
 2. cliquer sur **Analyser** ;
 3. afficher la zone **Colonnes** seulement si une correspondance doit être corrigée ;
 4. sélectionner un mois et saisir un budget ;
-5. renseigner les catégories inconnues, qui seront mémorisées ;
-6. exporter un rapport HTML autonome.
+5. consulter les revenus détaillés avec leur date et leur montant ;
+6. renseigner les catégories inconnues, qui seront mémorisées ;
+7. exporter un rapport HTML autonome.
 
 La zone **2. Colonnes** est masquée par défaut. Le bouton **Afficher les colonnes** permet de la replier ou de la déplier lorsque le format CSV nécessite une correction manuelle.
+
+Le résumé affiche la liste des revenus du mois sélectionné avec leur date, leur libellé et leur montant. Le rapport HTML exporté contient également cette liste dans une section dédiée.
 
 La lecture du CSV et la génération du rapport sont entièrement locales. Aucun serveur ni service externe n’est nécessaire.
 

@@ -224,6 +224,21 @@ def build_report(rows: list[dict], month: str, budget: float) -> str:
             "</tr>"
         )
 
+    income_rows = ""
+    for row in sorted(
+        (row for row in month_rows if row["amount"] > 0),
+        key=lambda item: item["date"],
+        reverse=True,
+    ):
+        income_rows += (
+            "<tr>"
+            f'<td>{row["date"].strftime("%d/%m/%Y")}</td>'
+            f'<td>{html.escape(row["label"])}</td>'
+            f'<td>{html.escape(row["category"])}</td>'
+            f'<td class="positive">{euro(row["amount"])}</td>'
+            "</tr>"
+        )
+
     remaining = budget - expenses
     percent = min(expenses / budget * 100, 100) if budget else 0
     month_label = datetime.strptime(month, "%Y-%m").strftime("%B %Y")
@@ -256,6 +271,8 @@ table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:10px;
 <div class="card"><h2>Budget</h2><b>{euro(expenses)} sur {euro(budget)}</b>
 <div class="progress"><i style="width:{percent:.1f}%"></i></div>
 <p class="{'positive' if remaining >= 0 else 'negative'}">{'Reste' if remaining >= 0 else 'Dépassement'} : {euro(abs(remaining))}</p></div>
+<div class="card"><h2>Revenus détaillés</h2><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Montant</th></tr></thead>
+<tbody>{income_rows or '<tr><td colspan="4">Aucun revenu ce mois-ci.</td></tr>'}</tbody></table></div>
 <div class="card"><h2>Opérations</h2><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Montant</th></tr></thead>
 <tbody>{operation_rows}</tbody></table></div>
 </main></body></html>"""
@@ -519,6 +536,18 @@ class BudgetApp(tk.Tk):
             "Dépenses par catégorie :",
         ]
         lines.extend(f"  • {name} : {euro(value)}" for name, value in sorted(categories.items(), key=lambda item: item[1], reverse=True))
+        income_rows = sorted(
+            (row for row in selected if row["amount"] > 0),
+            key=lambda item: item["date"],
+            reverse=True,
+        )
+        lines.extend(["", "Revenus détaillés :"])
+        lines.extend(
+            f"  • {row['date'].strftime('%d/%m/%Y')} — {row['label']} — {euro(row['amount'])}"
+            for row in income_rows
+        )
+        if not income_rows:
+            lines.append("  • Aucun revenu ce mois-ci.")
         self.summary.configure(state="normal")
         self.summary.delete("1.0", "end")
         self.summary.insert("1.0", "\n".join(lines))
