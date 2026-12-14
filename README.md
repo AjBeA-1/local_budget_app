@@ -67,6 +67,8 @@ Le bouton **Règles de catégorisations** affiche les règles permanentes créé
 
 Le bouton **Analyser les catégorisations** affiche la zone 6. Choisissez une catégorie pour voir toutes les opérations de la période sélectionnée. **Exclure l'opération** remet uniquement l'opération choisie à `À catégoriser`. La suppression globale d’une catégorie se fait depuis la zone 5.
 
+Dans la zone 6, le champ **Rattachement** affiche les sous-catégories directes d’une catégorie de rang 1, ou le chemin complet jusqu’au rang 1 pour une sous-catégorie.
+
 Pendant la saisie, les suggestions sont filtrées automatiquement. Par exemple, `Voy` propose `Voyages`, sans remplacer votre texte ni déplacer le curseur.
 
 Les catégories sont enregistrées dans `learned_categories.json`, à côté de `app.py`. Elles restent sur votre appareil et sont réutilisées automatiquement lors des prochains CSV. La correspondance retire les dates, numéros de carte et montants pour reconnaître le même marchand malgré les variations de libellé.

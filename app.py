@@ -180,6 +180,34 @@ def category_hierarchy_lines(
     return lines
 
 
+def category_relationship(
+    hierarchy: dict[str, str],
+    category: str,
+) -> str:
+    """Décrit les enfants directs ou le chemin jusqu'au rang 1."""
+    if category not in hierarchy:
+        children = sorted(
+            child
+            for child, parent in hierarchy.items()
+            if parent == category
+        )
+        if not children:
+            return "Catégorie principale sans sous-catégorie."
+        return "Sous-catégories : " + ", ".join(children)
+
+    path = [category]
+    cursor = category
+    seen = {cursor}
+    while cursor in hierarchy:
+        parent = hierarchy[cursor]
+        if parent in seen:
+            break
+        seen.add(parent)
+        path.append(parent)
+        cursor = parent
+    return "Chemin : " + " > ".join(reversed(path))
+
+
 def apply_category_hierarchy(
     rows: list[dict],
     hierarchy: dict[str, str],
@@ -1348,8 +1376,17 @@ class BudgetApp(tk.Tk):
         ).grid(row=0, column=3, sticky="w", padx=(10, 0))
         ttk.Label(
             self.category_analysis_frame,
-            text="Opération",
+            text="Rattachement",
         ).grid(row=1, column=0, sticky="w", pady=(12, 0))
+        self.category_relationship_var = tk.StringVar()
+        ttk.Label(
+            self.category_analysis_frame,
+            textvariable=self.category_relationship_var,
+        ).grid(row=1, column=1, columnspan=3, sticky="w", padx=10, pady=(12, 0))
+        ttk.Label(
+            self.category_analysis_frame,
+            text="Opération",
+        ).grid(row=2, column=0, sticky="w", pady=(12, 0))
         self.category_operation_var = tk.StringVar()
         self.category_operation_combo = ttk.Combobox(
             self.category_analysis_frame,
@@ -1358,7 +1395,7 @@ class BudgetApp(tk.Tk):
             width=48,
         )
         self.category_operation_combo.grid(
-            row=1,
+            row=2,
             column=1,
             sticky="w",
             padx=10,
@@ -1368,7 +1405,7 @@ class BudgetApp(tk.Tk):
             self.category_analysis_frame,
             text="Exclure l'opération",
             command=self.exclude_operation,
-        ).grid(row=1, column=2, sticky="w", padx=(10, 0), pady=(12, 0))
+        ).grid(row=2, column=2, sticky="w", padx=(10, 0), pady=(12, 0))
 
         self.category_analysis_text = tk.Text(
             self.category_analysis_frame,
@@ -1378,7 +1415,7 @@ class BudgetApp(tk.Tk):
             font=("TkDefaultFont", 11),
         )
         self.category_analysis_text.grid(
-            row=2,
+            row=3,
             column=0,
             columnspan=3,
             sticky="nsew",
@@ -1820,6 +1857,12 @@ class BudgetApp(tk.Tk):
         if current not in categories:
             current = categories[0] if categories else ""
             self.category_analysis_var.set(current)
+
+        self.category_relationship_var.set(
+            category_relationship(hierarchy, current)
+            if current
+            else "Sélectionnez une catégorie."
+        )
 
         operations = [
             row
