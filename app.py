@@ -967,6 +967,11 @@ h1{{font-size:42px;margin:5px 0 28px}}h2{{margin-top:0}}
 .legend{{flex:1}}.legend-row{{display:grid;grid-template-columns:14px 1fr auto;gap:8px;align-items:center;margin:9px 0}}
 .legend-row input{{margin:0}}.legend-row input:checked{{accent-color:#c44d50}}
 .legend-row i{{width:12px;height:12px;border-radius:3px}}.legend-row b{{font-size:13px}}
+.chart-card[data-pie-card="income-pie"] .pie-layout{{justify-content:space-between}}
+.chart-card[data-pie-card="income-pie"] .legend{{flex:0 1 auto;width:auto;max-width:none}}
+.chart-card[data-pie-card="income-pie"] .legend-row{{grid-template-columns:14px auto auto;gap:8px;width:max-content;margin-left:0}}
+.chart-card[data-pie-card="income-pie"] .legend-row span{{white-space:nowrap}}
+.chart-card[data-pie-card="income-pie"] .legend-row b{{white-space:nowrap;font-variant-numeric:tabular-nums}}
 .chart-card[data-pie-card="expense-pie"] .legend{{width:100%}}
 .chart-card[data-pie-card="expense-pie"] .legend-row{{grid-template-columns:14px 14px 1fr;gap:8px}}
 .chart-card[data-pie-card="expense-pie"] .legend-row span{{text-align:right}}
