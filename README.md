@@ -23,6 +23,8 @@ La zone **2. Colonnes** est masquée par défaut. Le bouton **Afficher les colon
 
 Le résumé affiche la liste des revenus du mois sélectionné avec leur date, leur libellé et leur montant. Le rapport HTML exporté contient également cette liste dans une section dédiée.
 
+Le bouton **Mettre à jour** en haut à droite télécharge la dernière version depuis GitHub puis redémarre automatiquement l’application. Les catégories apprises dans `learned_categories.json` restent intactes.
+
 La lecture du CSV et la génération du rapport sont entièrement locales. Aucun serveur ni service externe n’est nécessaire.
 
 ## Formats pris en charge

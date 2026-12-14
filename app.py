@@ -6,7 +6,10 @@ from __future__ import annotations
 import csv
 import html
 import json
+import os
 import re
+import subprocess
+import sys
 import tkinter as tk
 import webbrowser
 from collections import defaultdict
@@ -25,6 +28,7 @@ DATE_FORMATS = (
 )
 UNKNOWN_CATEGORY = "À catégoriser"
 LEARNING_FILE = Path(__file__).with_name("learned_categories.json")
+PROJECT_ROOT = Path(__file__).resolve().parent
 
 
 def parse_amount(value: str) -> float | None:
@@ -112,6 +116,51 @@ def save_learning(learning: dict[str, dict[str, str]]) -> None:
         json.dumps(learning, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+
+
+def pull_latest(project_root: Path) -> tuple[str, str]:
+    """Met à jour la branche courante depuis origin."""
+    branch_result = subprocess.run(
+        ["git", "branch", "--show-current"],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    branch = branch_result.stdout.strip()
+    if branch_result.returncode != 0 or not branch:
+        return "error", branch_result.stderr.strip() or "Impossible de déterminer la branche."
+
+    before_result = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    before = before_result.stdout.strip()
+    pull_result = subprocess.run(
+        ["git", "pull", "--ff-only", "origin", branch],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if pull_result.returncode != 0:
+        details = (pull_result.stderr or pull_result.stdout).strip()
+        return "error", details or "La mise à jour Git a échoué."
+
+    after_result = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    after = after_result.stdout.strip()
+    if before == after:
+        return "current", "L’application est déjà à jour."
+    return "updated", "Mise à jour téléchargée. Redémarrage…"
 
 
 def categorize(
@@ -305,7 +354,16 @@ class BudgetApp(tk.Tk):
 
         main = ttk.Frame(self, padding=24)
         main.pack(fill="both", expand=True)
-        ttk.Label(main, text="Budget mensuel local", style="Title.TLabel").pack(anchor="w")
+        title_row = ttk.Frame(main)
+        title_row.pack(fill="x")
+        ttk.Label(title_row, text="Budget mensuel local", style="Title.TLabel").pack(
+            side="left"
+        )
+        ttk.Button(
+            title_row,
+            text="Mettre à jour",
+            command=self.update_app,
+        ).pack(side="right")
         ttk.Label(main, text="Importez un CSV, choisissez les colonnes, puis exportez un rapport HTML hors ligne.").pack(anchor="w", pady=(4, 18))
 
         controls = ttk.LabelFrame(main, text="1. Fichier CSV", padding=14)
@@ -387,6 +445,23 @@ class BudgetApp(tk.Tk):
         output.pack(fill="both", expand=True)
         self.summary = tk.Text(output, height=14, wrap="word", state="disabled", font=("TkDefaultFont", 11))
         self.summary.pack(fill="both", expand=True)
+
+    def update_app(self) -> None:
+        try:
+            status, details = pull_latest(PROJECT_ROOT)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            messagebox.showerror("Mise à jour impossible", str(exc))
+            return
+
+        if status == "error":
+            messagebox.showerror("Mise à jour impossible", details)
+            return
+        if status == "current":
+            messagebox.showinfo("Mise à jour", details)
+            return
+
+        messagebox.showinfo("Mise à jour", details)
+        os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve())])
 
     def toggle_mapping(self) -> None:
         if self.mapping_visible:
