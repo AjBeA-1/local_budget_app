@@ -17,7 +17,7 @@ La fenêtre permet de :
 4. sélectionner une période ;
 5. consulter les revenus détaillés avec leur date et leur montant ;
 6. renseigner les catégories inconnues, qui seront mémorisées ;
-7. exporter un rapport HTML autonome.
+7. ouvrir une visualisation HTML autonome.
 
 Le dossier par défaut est `Téléchargements/imports operations`. Tous les fichiers `.csv` présents directement dans ce dossier sont lus ensemble. Dès que le dossier est chargé, l’analyse démarre automatiquement. Le bouton **Choisir un dossier…** permet d’utiliser un autre répertoire. Les sous-dossiers ne sont pas parcourus.
 
@@ -28,6 +28,8 @@ La zone **2. Colonnes** est masquée par défaut. Le bouton **Afficher les colon
 Dans la section **3. Période budget**, choisissez la période à afficher. Chaque période commence à la date du virement salaire `Vir Sepa Commissariat A L'energie` et finit juste avant le virement suivant.
 
 Le résumé affiche la liste des revenus de la période sélectionnée avec leur date, leur libellé et leur montant. Le rapport HTML exporté contient également cette liste dans une section dédiée.
+
+Le bouton **Visualisation HTML** crée automatiquement un fichier dans le dossier courant. Son nom contient les dates de la période et la date de génération. La page est ensuite ouverte dans le navigateur par défaut de macOS.
 
 Les périodes ne suivent plus les mois calendaires. Elles commencent à la date d’un revenu dont le libellé commence par `Vir Sepa Commissariat A L'energie`, puis se terminent juste avant le prochain revenu de ce type. La période la plus récente se termine à la dernière opération disponible.
 

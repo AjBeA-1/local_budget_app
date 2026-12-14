@@ -11,7 +11,6 @@ import re
 import subprocess
 import sys
 import tkinter as tk
-import webbrowser
 from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -858,11 +857,6 @@ class BudgetApp(tk.Tk):
             text="Fermer",
             command=self.destroy,
         ).pack(fill="x", pady=(6, 0))
-        ttk.Label(
-            main,
-            text="Chargez un dossier de CSV, vérifiez les colonnes, puis exportez un rapport HTML hors ligne.",
-        ).pack(anchor="w", pady=(4, 18))
-
         controls = ttk.LabelFrame(main, text="1. Répertoire CSV", padding=14)
         controls.pack(fill="x")
         button_row = ttk.Frame(controls)
@@ -914,8 +908,8 @@ class BudgetApp(tk.Tk):
         )
         ttk.Button(
             self.options_frame,
-            text="Exporter le rapport HTML…",
-            command=self.export,
+            text="Visualisation HTML",
+            command=self.visualize_html,
         ).grid(row=0, column=3, padx=(10, 0))
 
         self.status = tk.StringVar(value="Chargement du dossier CSV par défaut…")
@@ -1800,16 +1794,9 @@ class BudgetApp(tk.Tk):
         self.summary.configure(state="disabled")
         self.refresh_category_analysis()
 
-    def export(self) -> None:
+    def visualize_html(self) -> None:
         if not self.rows:
             messagebox.showwarning("Aucune donnée", "Analysez d’abord un CSV.")
-            return
-        path = filedialog.asksaveasfilename(
-            defaultextension=".html",
-            filetypes=[("HTML", "*.html")],
-            initialfile=f"budget-{self.month_var.get().replace('/', '-').replace(' → ', '_')}.html",
-        )
-        if not path:
             return
         period_key = next(
             (key for key, label in self.period_labels.items() if label == self.month_var.get()),
@@ -1823,10 +1810,37 @@ class BudgetApp(tk.Tk):
             period_key,
             self.learning.get("category_hierarchy", {}),
         )
-        Path(path).write_text(report, encoding="utf-8")
-        self.status.set(f"Rapport exporté : {path}")
-        if messagebox.askyesno("Rapport créé", "Ouvrir le rapport dans le navigateur ?"):
-            webbrowser.open(Path(path).resolve().as_uri())
+        generated_at = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        period_name = self.month_var.get().replace("/", "-").replace(" → ", "_")
+        path = Path.cwd() / f"{period_name}_{generated_at}.html"
+        try:
+            path.write_text(report, encoding="utf-8")
+        except OSError as exc:
+            messagebox.showerror(
+                "Création impossible",
+                f"Impossible de créer la visualisation : {exc}",
+            )
+            return
+        self.status.set(f"Visualisation créée : {path}")
+        try:
+            result = subprocess.run(
+                ["open", str(path)],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            messagebox.showerror(
+                "Ouverture impossible",
+                f"La visualisation est créée, mais ne peut pas être ouverte : {exc}",
+            )
+            return
+        if result.returncode != 0:
+            details = (result.stderr or result.stdout).strip()
+            messagebox.showerror(
+                "Ouverture impossible",
+                details or "macOS n’a pas pu ouvrir la visualisation.",
+            )
 
 
 def main() -> None:
