@@ -245,6 +245,46 @@ def operation_category_key(
     return operation_exclusion_key(date, amount, label)
 
 
+def permanent_rules(learning: dict) -> list[tuple[str, str, str]]:
+    """Retourne les règles permanentes sous forme (clé, libellé, catégorie)."""
+    rules: dict[str, tuple[str, str]] = {}
+    for key, category in learning.get("labels", {}).items():
+        rules[f"label:{key}"] = (key, category)
+    for key, category in learning.get("merchants", {}).items():
+        rules[f"merchant:{key}"] = (key, category)
+    return [
+        (rule_key, label, category)
+        for rule_key, (label, category) in sorted(
+            rules.items(),
+            key=lambda item: item[1][0].casefold(),
+        )
+    ]
+
+
+def remove_permanent_rule(
+    learning: dict,
+    rule_key: str,
+) -> dict:
+    """Supprime une règle permanente tout en conservant les autres données."""
+    rule_type, key = rule_key.split(":", 1)
+    updated = {
+        "labels": dict(learning.get("labels", {})),
+        "merchants": dict(learning.get("merchants", {})),
+        "deleted_categories": list(learning.get("deleted_categories", [])),
+        "excluded_operations": list(learning.get("excluded_operations", [])),
+        "operation_categories": dict(learning.get("operation_categories", {})),
+        "category_names": list(learning.get("category_names", [])),
+        "category_hierarchy": dict(learning.get("category_hierarchy", {})),
+    }
+    if rule_type == "label":
+        updated["labels"].pop(key, None)
+    elif rule_type == "merchant":
+        updated["merchants"].pop(key, None)
+    else:
+        raise ValueError("Type de règle inconnu.")
+    return updated
+
+
 def filter_categories(categories: list[str], typed: str) -> list[str]:
     """Filtre les catégories sans modifier la saisie utilisateur."""
     prefix = typed.strip().casefold()
@@ -822,6 +862,7 @@ class BudgetApp(tk.Tk):
         self.category_choices: list[str] = []
         self.category_analysis_visible = False
         self.category_management_visible = False
+        self.rule_management_visible = False
         load_error = ""
         try:
             self.learning = load_learning()
@@ -955,9 +996,14 @@ class BudgetApp(tk.Tk):
         ).grid(row=1, column=0, sticky="w", pady=(12, 0))
         ttk.Button(
             learning_frame,
+            text="Règles de catégorisations",
+            command=self.toggle_rule_management,
+        ).grid(row=1, column=1, sticky="w", padx=(10, 0), pady=(12, 0))
+        ttk.Button(
+            learning_frame,
             text="Analyser les catégorisations",
             command=self.toggle_category_analysis,
-        ).grid(row=1, column=1, columnspan=4, sticky="w", pady=(12, 0))
+        ).grid(row=1, column=2, columnspan=4, sticky="w", pady=(12, 0))
 
         self.category_management_frame = ttk.LabelFrame(
             main,
@@ -1035,6 +1081,44 @@ class BudgetApp(tk.Tk):
             row=2,
             column=0,
             columnspan=6,
+            sticky="nsew",
+            pady=(12, 0),
+        )
+
+        self.rule_management_frame = ttk.LabelFrame(
+            main,
+            text="5. Règles de catégorisations",
+            padding=14,
+        )
+        ttk.Label(
+            self.rule_management_frame,
+            text="Règle permanente",
+        ).grid(row=0, column=0, sticky="w")
+        self.rule_var = tk.StringVar()
+        self.rule_combo = ttk.Combobox(
+            self.rule_management_frame,
+            textvariable=self.rule_var,
+            state="readonly",
+            width=62,
+        )
+        self.rule_combo.grid(row=0, column=1, sticky="w", padx=10)
+        ttk.Button(
+            self.rule_management_frame,
+            text="Supprimer la règle",
+            command=self.delete_permanent_rule,
+        ).grid(row=0, column=2, sticky="w", padx=(10, 0))
+
+        self.rule_text = tk.Text(
+            self.rule_management_frame,
+            height=8,
+            wrap="word",
+            state="disabled",
+            font=("TkDefaultFont", 11),
+        )
+        self.rule_text.grid(
+            row=1,
+            column=0,
+            columnspan=3,
             sticky="nsew",
             pady=(12, 0),
         )
@@ -1143,6 +1227,24 @@ class BudgetApp(tk.Tk):
             )
             self.category_analysis_visible = True
             self.refresh_category_analysis()
+
+    def toggle_rule_management(self) -> None:
+        if self.rule_management_visible:
+            self.rule_management_frame.pack_forget()
+            self.rule_management_visible = False
+        else:
+            before = self.output_frame
+            if self.category_analysis_visible:
+                before = self.category_analysis_frame
+            if self.category_management_visible:
+                before = self.category_management_frame
+            self.rule_management_frame.pack(
+                before=before,
+                fill="x",
+                pady=(0, 14),
+            )
+            self.rule_management_visible = True
+            self.refresh_rule_management()
 
     def toggle_category_management(self) -> None:
         if self.category_management_visible:
@@ -1299,6 +1401,75 @@ class BudgetApp(tk.Tk):
         self.category_choices = get_all_categories(self.learning, self.rows)
         self.learn_category_combo["values"] = self.category_choices
         self.refresh_category_management()
+
+    def refresh_rule_management(self) -> None:
+        rules = permanent_rules(self.learning)
+        choices = [
+            f"{label}  →  {category}"
+            for _, label, category in rules
+        ]
+        self.rule_options = {
+            choice: rule_key
+            for choice, (rule_key, _, _) in zip(choices, rules)
+        }
+        self.rule_combo["values"] = choices
+        if choices:
+            self.rule_var.set(choices[0])
+        else:
+            self.rule_var.set("")
+
+        lines = [
+            f"{label}  →  {category}"
+            for _, label, category in rules
+        ]
+        self.rule_text.configure(state="normal")
+        self.rule_text.delete("1.0", "end")
+        self.rule_text.insert(
+            "1.0",
+            "\n".join(lines) if lines else "Aucune règle permanente.",
+        )
+        self.rule_text.configure(state="disabled")
+
+    def delete_permanent_rule(self) -> None:
+        rule_key = self.rule_options.get(self.rule_var.get())
+        if rule_key is None:
+            messagebox.showwarning(
+                "Règle manquante",
+                "Choisissez une règle à supprimer.",
+            )
+            return
+        rule_label = self.rule_var.get()
+        if not messagebox.askyesno(
+            "Supprimer la règle",
+            f"Supprimer « {rule_label} » ?\n"
+            "Les opérations concernées redeviendront sans catégorie.",
+        ):
+            return
+
+        try:
+            updated = remove_permanent_rule(self.learning, rule_key)
+            save_learning(updated)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Suppression impossible", str(exc))
+            return
+
+        self.learning = updated
+        for row in self.rows:
+            if (
+                rule_key.startswith("label:")
+                and normalize_label(row["label"]) == rule_key.split(":", 1)[1]
+            ) or (
+                rule_key.startswith("merchant:")
+                and merchant_key(row["label"]) == rule_key.split(":", 1)[1]
+            ):
+                row["category"] = UNKNOWN_CATEGORY
+
+        self.refresh()
+        self.refresh_unknown_operations()
+        self.refresh_category_choices()
+        self.refresh_category_analysis()
+        self.refresh_rule_management()
+        self.status.set("Règle permanente supprimée.")
 
     def refresh_category_management(self) -> None:
         categories = get_all_categories(self.learning, self.rows)

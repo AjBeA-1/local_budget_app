@@ -63,6 +63,8 @@ Le champ Catégorie est une liste déroulante éditable : il propose les catégo
 
 Le bouton **Gérer les catégories** affiche la zone 5. Saisissez une catégorie, choisissez sa catégorie parente ou `Aucune`, puis cliquez sur **Créer / ranger**. Pour renommer, choisissez la catégorie, saisissez le nouveau nom dans **Nouveau nom**, puis cliquez sur **Renommer**. **Retirer du parent** transforme une sous-catégorie en catégorie principale. **Supprimer** retire la catégorie et remet ses opérations à `À catégoriser`. L’arborescence est affichée directement dans la zone.
 
+Le bouton **Règles de catégorisations** affiche les règles permanentes créées par **Apprendre**. Chaque règle montre le libellé reconnu et la catégorie associée. **Supprimer la règle** retire uniquement cette règle ; les opérations concernées redeviennent `À catégoriser`. Les catégorisations ponctuelles ne sont pas supprimées.
+
 Le bouton **Analyser les catégorisations** affiche la zone 6. Choisissez une catégorie pour voir toutes les opérations de la période sélectionnée. **Exclure l'opération** remet uniquement l'opération choisie à `À catégoriser`. La suppression globale d’une catégorie se fait depuis la zone 5.
 
 Pendant la saisie, les suggestions sont filtrées automatiquement. Par exemple, `Voy` propose `Voyages`, sans remplacer votre texte ni déplacer le curseur.
