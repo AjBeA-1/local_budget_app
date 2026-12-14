@@ -236,12 +236,17 @@ def rank_one_totals(
             seen.add(hierarchy[root])
             root = hierarchy[root]
         totals[root] = totals.get(root, 0) + value
-    return totals
+    return {
+        category: value
+        for category, value in totals.items()
+        if value > 0
+    }
 
 
 def pie_chart_html(
     title: str,
     totals: dict[str, float],
+    positive: bool = False,
 ) -> str:
     """Construit un camembert CSS autonome."""
     colors = [
@@ -260,7 +265,9 @@ def pie_chart_html(
     stops = []
     legend = []
     for index, (name, value) in enumerate(entries):
-        color = colors[index % len(colors)]
+        color = "#1f7a54" if positive else "#c44d50"
+        if not positive:
+            color = colors[index % len(colors)]
         start = cursor
         cursor += value / total * 100
         stops.append(f"{color} {start:.2f}% {cursor:.2f}%")
@@ -830,7 +837,9 @@ def build_report(
     for row in month_rows:
         if row["amount"] < 0:
             categories[row["category"]] += -row["amount"]
-        elif row["amount"] > 0:
+        elif row["amount"] > 0 and row["category"] != "Revenus":
+            categories[row["category"]] -= row["amount"]
+        elif row["amount"] > 0 and row["category"] == "Revenus":
             income_categories[row["category"]] += row["amount"]
 
     hierarchy = hierarchy or {
@@ -840,19 +849,26 @@ def build_report(
     }
     category_rows = ""
     display_categories = category_display_entries(categories, hierarchy)
-    max_category = max((value for _, value, _ in display_categories), default=1)
+    max_category = max(
+        (abs(value) for _, value, _ in display_categories),
+        default=1,
+    )
     for name, value, depth in display_categories:
-        width = value / max_category * 100
+        width = abs(value) / max_category * 100
+        positive = value < 0
         category_rows += (
             f'<div class="bar-row"><span style="padding-left:{depth * 18}px">'
             f'{html.escape(name)}</span>'
-            f'<div class="track"><i style="width:{width:.1f}%"></i></div>'
-            f'<b>{euro(value)}</b></div>'
+            f'<div class="track"><i class="{"positive" if positive else "negative"}" '
+            f'style="width:{width:.1f}%"></i></div>'
+            f'<b class="{"positive" if positive else "negative"}">'
+            f'{euro(abs(value)) if positive else euro(value)}</b></div>'
         )
 
     income_pie = pie_chart_html(
         "Répartition des revenus",
         dict(income_categories),
+        positive=True,
     )
     expense_pie = pie_chart_html(
         "Dépenses par catégorie de rang 1",
@@ -916,6 +932,7 @@ h1{{font-size:42px;margin:5px 0 28px}}h2{{margin-top:0}}
 .positive{{color:#1f7a54}}.negative{{color:#c44d50}}
 .bar-row{{display:grid;grid-template-columns:120px 1fr 90px;gap:10px;align-items:center;margin:12px 0}}
 .track{{height:14px;background:#edf1ef;border-radius:99px;overflow:hidden}}.track i{{display:block;height:100%;background:#c44d50;border-radius:99px}}
+.track i.positive{{background:#1f7a54}}.track i.negative{{background:#c44d50}}
 .progress{{height:10px;background:#edf1ef;border-radius:99px;overflow:hidden}}.progress i{{display:block;height:100%;background:#1f7a54}}
 table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:10px;border-bottom:1px solid #d9e2dc}}th{{color:#627068;font-size:12px;text-transform:uppercase}}td:last-child{{text-align:right}}
 @media(max-width:700px){{.kpis{{grid-template-columns:1fr}}.chart-grid{{grid-template-columns:1fr}}.pie-layout{{flex-direction:column}}.bar-row{{grid-template-columns:90px 1fr 80px}}h1{{font-size:32px}}}}
