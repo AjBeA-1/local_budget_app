@@ -309,7 +309,7 @@ def pie_chart_html(
             f'{checkbox}'
             f'<i style="background:{color}"></i>'
             f'<span>{html.escape(name)}</span>'
-            f'{f"<b>{percent:.1f}% · {euro(value)}</b>" if show_details else ""}'
+            f'<b>{percent:.1f}% · {euro(value)}</b>'
             '</div>'
         )
 
