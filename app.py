@@ -157,9 +157,11 @@ def load_learning() -> dict[str, dict[str, str]]:
         raise ValueError(
             f"Le fichier d’apprentissage est invalide : {LEARNING_FILE}"
         ) from exc
+    deleted_categories = data.get("deleted_categories", [])
     return {
         "labels": data.get("labels", {}),
         "merchants": data.get("merchants", {}),
+        "deleted_categories": deleted_categories if isinstance(deleted_categories, list) else [],
     }
 
 
@@ -169,6 +171,29 @@ def save_learning(learning: dict[str, dict[str, str]]) -> None:
         json.dumps(learning, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+
+
+def remove_category(learning: dict, category: str) -> dict:
+    """Retire une catégorie des apprentissages et la marque supprimée."""
+    updated = {
+        "labels": dict(learning.get("labels", {})),
+        "merchants": dict(learning.get("merchants", {})),
+        "deleted_categories": sorted(
+            set(learning.get("deleted_categories", [])) | {category},
+            key=str.casefold,
+        ),
+    }
+    updated["labels"] = {
+        key: value
+        for key, value in updated["labels"].items()
+        if value != category
+    }
+    updated["merchants"] = {
+        key: value
+        for key, value in updated["merchants"].items()
+        if value != category
+    }
+    return updated
 
 
 def pull_latest(project_root: Path) -> tuple[str, str]:
@@ -222,16 +247,26 @@ def categorize(
     learning: dict[str, dict[str, str]] | None = None,
 ) -> str:
     learning = learning or load_learning()
+    deleted_categories = {
+        category.casefold()
+        for category in learning.get("deleted_categories", [])
+    }
     normalized = normalize_label(label)
     merchant = merchant_key(label)
 
     # Une correction utilisateur a toujours priorité sur les règles automatiques.
-    if normalized in learning["labels"]:
+    if normalized in learning["labels"] and learning["labels"][normalized].casefold() not in deleted_categories:
         return learning["labels"][normalized]
-    if merchant and merchant in learning["merchants"]:
+    if (
+        merchant
+        and merchant in learning["merchants"]
+        and learning["merchants"][merchant].casefold() not in deleted_categories
+    ):
         return learning["merchants"][merchant]
 
     supplied = supplied.strip()
+    if supplied.casefold() in deleted_categories:
+        return UNKNOWN_CATEGORY
     if supplied and supplied.casefold() not in {"non catégorisé", "non categorise", "inconnu"}:
         return supplied
 
@@ -484,6 +519,7 @@ class BudgetApp(tk.Tk):
         self.current_month = ""
         self.period_labels: dict[str, str] = {}
         self.category_choices: list[str] = []
+        self.category_analysis_visible = False
         load_error = ""
         try:
             self.learning = load_learning()
@@ -617,10 +653,57 @@ class BudgetApp(tk.Tk):
         ttk.Button(learning_frame, text="Apprendre", command=self.learn_category).grid(
             row=0, column=4, sticky="w"
         )
+        ttk.Button(
+            learning_frame,
+            text="Analyser les catégories",
+            command=self.toggle_category_analysis,
+        ).grid(row=1, column=0, columnspan=5, sticky="w", pady=(12, 0))
 
-        output = ttk.LabelFrame(main, text="Résumé", padding=14)
-        output.pack(fill="both", expand=True)
-        self.summary = tk.Text(output, height=14, wrap="word", state="disabled", font=("TkDefaultFont", 11))
+        self.category_analysis_frame = ttk.LabelFrame(
+            main,
+            text="5. Analyse des catégories",
+            padding=14,
+        )
+        ttk.Label(
+            self.category_analysis_frame,
+            text="Catégorie",
+        ).grid(row=0, column=0, sticky="w")
+        self.category_analysis_var = tk.StringVar()
+        self.category_analysis_combo = ttk.Combobox(
+            self.category_analysis_frame,
+            textvariable=self.category_analysis_var,
+            state="readonly",
+            width=28,
+        )
+        self.category_analysis_combo.grid(row=0, column=1, sticky="w", padx=10)
+        self.category_analysis_combo.bind(
+            "<<ComboboxSelected>>",
+            lambda _event: self.refresh_category_analysis(),
+        )
+        ttk.Button(
+            self.category_analysis_frame,
+            text="Supprimer la catégorie",
+            command=self.delete_category,
+        ).grid(row=0, column=2, sticky="w", padx=(10, 0))
+
+        self.category_analysis_text = tk.Text(
+            self.category_analysis_frame,
+            height=8,
+            wrap="word",
+            state="disabled",
+            font=("TkDefaultFont", 11),
+        )
+        self.category_analysis_text.grid(
+            row=1,
+            column=0,
+            columnspan=3,
+            sticky="nsew",
+            pady=(12, 0),
+        )
+
+        self.output_frame = ttk.LabelFrame(main, text="Résumé", padding=14)
+        self.output_frame.pack(fill="both", expand=True)
+        self.summary = tk.Text(self.output_frame, height=14, wrap="word", state="disabled", font=("TkDefaultFont", 11))
         self.summary.pack(fill="both", expand=True)
 
     def update_app(self) -> None:
@@ -649,6 +732,19 @@ class BudgetApp(tk.Tk):
             self.mapping_frame.pack(before=self.options_frame, fill="x", pady=14)
             self.mapping_toggle_button.configure(text="Masquer les colonnes")
             self.mapping_visible = True
+
+    def toggle_category_analysis(self) -> None:
+        if self.category_analysis_visible:
+            self.category_analysis_frame.pack_forget()
+            self.category_analysis_visible = False
+        else:
+            self.category_analysis_frame.pack(
+                before=self.output_frame,
+                fill="x",
+                pady=(0, 14),
+            )
+            self.category_analysis_visible = True
+            self.refresh_category_analysis()
 
     def choose_directory(self) -> None:
         directory = filedialog.askdirectory(
@@ -785,11 +881,106 @@ class BudgetApp(tk.Tk):
         }
         categories.update(self.learning["merchants"].values())
         categories.update(self.learning["labels"].values())
+        deleted_categories = {
+            category.casefold()
+            for category in self.learning.get("deleted_categories", [])
+        }
+        categories = {
+            category
+            for category in categories
+            if category.casefold() not in deleted_categories
+        }
         self.category_choices = sorted(
             categories,
             key=str.casefold,
         )
         self.learn_category_combo["values"] = self.category_choices
+
+    def refresh_category_analysis(self) -> None:
+        period_key = self.current_period_key()
+        selected = [
+            row
+            for row in self.rows
+            if row.get("period") == period_key
+            and row["category"] != UNKNOWN_CATEGORY
+        ]
+        categories = sorted(
+            {row["category"] for row in selected},
+            key=str.casefold,
+        )
+        self.category_analysis_combo["values"] = categories
+
+        current = self.category_analysis_var.get()
+        if current not in categories:
+            current = categories[0] if categories else ""
+            self.category_analysis_var.set(current)
+
+        operations = [
+            row
+            for row in selected
+            if row["category"] == current
+        ]
+        operations.sort(key=lambda row: (row["date"], row["label"]), reverse=True)
+        lines = [
+            f'{row["date"].strftime("%d/%m/%Y")}  '
+            f'{euro(row["amount"])}  '
+            f'{row["label"]}'
+            for row in operations
+        ]
+        self.category_analysis_text.configure(state="normal")
+        self.category_analysis_text.delete("1.0", "end")
+        self.category_analysis_text.insert(
+            "1.0",
+            "\n".join(lines) if lines else "Aucune opération pour cette catégorie.",
+        )
+        self.category_analysis_text.configure(state="disabled")
+
+    def current_period_key(self) -> str:
+        period_label = self.month_var.get()
+        return next(
+            (
+                key
+                for key, label in self.period_labels.items()
+                if label == period_label
+            ),
+            "",
+        )
+
+    def delete_category(self) -> None:
+        category = self.category_analysis_var.get()
+        if not category:
+            messagebox.showwarning(
+                "Catégorie manquante",
+                "Choisissez une catégorie à supprimer.",
+            )
+            return
+        if not messagebox.askyesno(
+            "Supprimer la catégorie",
+            f"Supprimer « {category} » ? Toutes les opérations associées "
+            "reviendront à « À catégoriser ».",
+        ):
+            return
+
+        updated = remove_category(self.learning, category)
+        try:
+            save_learning(updated)
+        except OSError as exc:
+            messagebox.showerror(
+                "Sauvegarde impossible",
+                f"Impossible d’enregistrer la suppression : {exc}",
+            )
+            return
+        self.learning = updated
+        for row in self.rows:
+            if row["category"] == category:
+                row["category"] = UNKNOWN_CATEGORY
+
+        self.category_analysis_var.set("")
+        self.refresh()
+        self.refresh_unknown_operations()
+        self.refresh_category_choices()
+        self.refresh_category_analysis()
+        self.status.set(f"Catégorie « {category} » supprimée.")
 
     def on_category_typed(self, event: tk.Event) -> None:
         if event.keysym in {
@@ -838,6 +1029,11 @@ class BudgetApp(tk.Tk):
         updated = {
             "labels": dict(self.learning["labels"]),
             "merchants": dict(self.learning["merchants"]),
+            "deleted_categories": [
+                deleted
+                for deleted in self.learning.get("deleted_categories", [])
+                if deleted.casefold() != category.casefold()
+            ],
         }
         updated["labels"][normalized] = category
         if merchant:
@@ -862,6 +1058,7 @@ class BudgetApp(tk.Tk):
         self.refresh()
         self.refresh_unknown_operations()
         self.refresh_category_choices()
+        self.refresh_category_analysis()
         self.status.set(f"Catégorie « {category} » enregistrée pour « {label} ».")
 
     def refresh(self) -> None:
@@ -914,6 +1111,7 @@ class BudgetApp(tk.Tk):
         self.summary.delete("1.0", "end")
         self.summary.insert("1.0", "\n".join(lines))
         self.summary.configure(state="disabled")
+        self.refresh_category_analysis()
 
     def export(self) -> None:
         if not self.rows:
