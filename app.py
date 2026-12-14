@@ -223,6 +223,65 @@ def category_display_entries(
     return entries
 
 
+def rank_one_totals(
+    categories: dict[str, float],
+    hierarchy: dict[str, str],
+) -> dict[str, float]:
+    """Agrège les sous-catégories dans leur racine de rang 1."""
+    totals: dict[str, float] = {}
+    for category, value in categories.items():
+        root = category
+        seen = {root}
+        while hierarchy.get(root) and hierarchy[root] not in seen:
+            seen.add(hierarchy[root])
+            root = hierarchy[root]
+        totals[root] = totals.get(root, 0) + value
+    return totals
+
+
+def pie_chart_html(
+    title: str,
+    totals: dict[str, float],
+) -> str:
+    """Construit un camembert CSS autonome."""
+    colors = [
+        "#1f7a54", "#4f78b5", "#cf8b24", "#c44d50",
+        "#8067b7", "#2a9d8f", "#e76f51", "#6c757d",
+    ]
+    entries = sorted(totals.items(), key=lambda item: item[1], reverse=True)
+    total = sum(value for _, value in entries)
+    if total <= 0:
+        return (
+            f'<div class="chart-card"><h2>{html.escape(title)}</h2>'
+            '<p>Aucune donnée.</p></div>'
+        )
+
+    cursor = 0.0
+    stops = []
+    legend = []
+    for index, (name, value) in enumerate(entries):
+        color = colors[index % len(colors)]
+        start = cursor
+        cursor += value / total * 100
+        stops.append(f"{color} {start:.2f}% {cursor:.2f}%")
+        percent = value / total * 100
+        legend.append(
+            '<div class="legend-row">'
+            f'<i style="background:{color}"></i>'
+            f'<span>{html.escape(name)}</span>'
+            f'<b>{percent:.1f}% · {euro(value)}</b>'
+            '</div>'
+        )
+
+    return (
+        f'<div class="chart-card"><h2>{html.escape(title)}</h2>'
+        '<div class="pie-layout">'
+        f'<div class="pie" style="background:conic-gradient({",".join(stops)})"></div>'
+        f'<div class="legend">{"".join(legend)}</div>'
+        '</div></div>'
+    )
+
+
 def operation_exclusion_key(
     date: datetime,
     amount: float,
@@ -767,9 +826,12 @@ def build_report(
     income = sum(row["amount"] for row in month_rows if row["amount"] > 0)
     balance = income - expenses
     categories = defaultdict(float)
+    income_categories = defaultdict(float)
     for row in month_rows:
         if row["amount"] < 0:
             categories[row["category"]] += -row["amount"]
+        elif row["amount"] > 0:
+            income_categories[row["category"]] += row["amount"]
 
     hierarchy = hierarchy or {
         row["category"]: row["parent"]
@@ -787,6 +849,15 @@ def build_report(
             f'<div class="track"><i style="width:{width:.1f}%"></i></div>'
             f'<b>{euro(value)}</b></div>'
         )
+
+    income_pie = pie_chart_html(
+        "Répartition des revenus",
+        dict(income_categories),
+    )
+    expense_pie = pie_chart_html(
+        "Dépenses par catégorie de rang 1",
+        rank_one_totals(categories, hierarchy),
+    )
 
     operation_rows = ""
     for row in sorted(month_rows, key=lambda item: item["date"], reverse=True):
@@ -835,13 +906,19 @@ h1{{font-size:42px;margin:5px 0 28px}}h2{{margin-top:0}}
 .eyebrow{{color:#1f7a54;text-transform:uppercase;letter-spacing:.12em;font-weight:bold;font-size:12px}}
 .kpis{{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}}
 .card{{background:white;border:1px solid #d9e2dc;border-radius:18px;padding:20px;margin-bottom:14px}}
+.chart-grid{{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}}
+.chart-card{{background:white;border:1px solid #d9e2dc;border-radius:18px;padding:20px}}
+.pie-layout{{display:flex;align-items:center;gap:20px;min-height:220px}}
+.pie{{width:180px;height:180px;border-radius:50%;flex:none}}
+.legend{{flex:1}}.legend-row{{display:grid;grid-template-columns:14px 1fr auto;gap:8px;align-items:center;margin:9px 0}}
+.legend-row i{{width:12px;height:12px;border-radius:3px}}.legend-row b{{font-size:13px}}
 .kpi span{{color:#627068;font-size:12px;text-transform:uppercase}}.kpi b{{display:block;font-size:30px;margin-top:5px}}
 .positive{{color:#1f7a54}}.negative{{color:#c44d50}}
 .bar-row{{display:grid;grid-template-columns:120px 1fr 90px;gap:10px;align-items:center;margin:12px 0}}
 .track{{height:14px;background:#edf1ef;border-radius:99px;overflow:hidden}}.track i{{display:block;height:100%;background:#c44d50;border-radius:99px}}
 .progress{{height:10px;background:#edf1ef;border-radius:99px;overflow:hidden}}.progress i{{display:block;height:100%;background:#1f7a54}}
 table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:10px;border-bottom:1px solid #d9e2dc}}th{{color:#627068;font-size:12px;text-transform:uppercase}}td:last-child{{text-align:right}}
-@media(max-width:700px){{.kpis{{grid-template-columns:1fr}}.bar-row{{grid-template-columns:90px 1fr 80px}}h1{{font-size:32px}}}}
+@media(max-width:700px){{.kpis{{grid-template-columns:1fr}}.chart-grid{{grid-template-columns:1fr}}.pie-layout{{flex-direction:column}}.bar-row{{grid-template-columns:90px 1fr 80px}}h1{{font-size:32px}}}}
 </style></head><body><main>
 <div class="eyebrow">Période budgétaire locale</div><h1>{period_label}</h1>
 <div class="kpis">
@@ -849,6 +926,7 @@ table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:10px;
 <div class="card kpi"><span>Revenus</span><b class="positive">{euro(income)}</b></div>
 <div class="card kpi"><span>Solde</span><b class="{'positive' if balance >= 0 else 'negative'}">{euro(balance)}</b></div>
 </div>
+<div class="chart-grid">{income_pie}{expense_pie}</div>
 <div class="card"><h2>Dépenses par catégorie</h2>{category_rows or "<p>Aucune dépense.</p>"}</div>
 <div class="card"><h2>Revenus détaillés</h2><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Montant</th></tr></thead>
 <tbody>{income_rows or '<tr><td colspan="4">Aucun revenu pour cette période.</td></tr>'}</tbody></table></div>
