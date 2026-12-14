@@ -64,3 +64,5 @@ Le bouton **Analyser les catégories** affiche la zone 5. Choisissez une catégo
 Pendant la saisie, les suggestions sont filtrées automatiquement. Par exemple, `Voy` propose `Voyages`, sans remplacer votre texte ni déplacer le curseur.
 
 Les catégories sont enregistrées dans `learned_categories.json`, à côté de `app.py`. Elles restent sur votre appareil et sont réutilisées automatiquement lors des prochains CSV. La correspondance retire les dates, numéros de carte et montants pour reconnaître le même marchand malgré les variations de libellé.
+
+Les paiements Auchan, E.Leclerc et Intermarché sont classés en `Alimentation` par défaut. Quand leur montant est à moins de 0,02 € d’un nombre entier, ils sont classés en `Transport` : 71 €, 71,01 € et 71,02 € sont donc considérés comme un plein d’essence. Aucun montant minimal ou maximal n’est appliqué.

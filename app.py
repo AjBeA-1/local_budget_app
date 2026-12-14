@@ -245,6 +245,7 @@ def categorize(
     label: str,
     supplied: str = "",
     learning: dict[str, dict[str, str]] | None = None,
+    amount: float | None = None,
 ) -> str:
     learning = learning or load_learning()
     deleted_categories = {
@@ -264,13 +265,20 @@ def categorize(
     ):
         return learning["merchants"][merchant]
 
+    lower = label.casefold()
+    supermarket_pattern = r"auchan|e\.?\s*leclerc|intermarche"
+    if re.search(supermarket_pattern, lower) and amount is not None:
+        absolute_amount = abs(amount)
+        nearest_integer = round(absolute_amount)
+        if abs(absolute_amount - nearest_integer) <= 0.02 + 1e-9:
+            return "Transport"
+
     supplied = supplied.strip()
     if supplied.casefold() in deleted_categories:
         return UNKNOWN_CATEGORY
     if supplied and supplied.casefold() not in {"non catégorisé", "non categorise", "inconnu"}:
         return supplied
 
-    lower = label.casefold()
     rules = (
         ("Logement", r"loyer|rent|immobilier|edf|électricité|gaz|eau|assurance habitation"),
         ("Alimentation", r"carrefour|leclerc|auchan|intermarche|super|marché|boulanger|restaurant|uber eats"),
@@ -805,6 +813,7 @@ class BudgetApp(tk.Tk):
                 label,
                 source.get(category_key, "") if category_key else "",
                 self.learning,
+                amount,
             )
             parsed.append({
                 "date": date,
