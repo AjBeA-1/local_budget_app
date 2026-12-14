@@ -395,6 +395,58 @@ def remove_category(learning: dict, category: str) -> dict:
     return updated
 
 
+def rename_category(
+    learning: dict,
+    old_name: str,
+    new_name: str,
+) -> dict:
+    """Renomme une catégorie partout dans les apprentissages."""
+    old_name = old_name.strip()
+    new_name = new_name.strip()
+    if not old_name or not new_name:
+        raise ValueError("Les deux noms de catégorie sont obligatoires.")
+    if old_name.casefold() == new_name.casefold():
+        raise ValueError("Le nouveau nom est identique à l’ancien.")
+
+    known = get_all_categories(learning)
+    if any(name.casefold() == new_name.casefold() for name in known if name != old_name):
+        raise ValueError(f"La catégorie « {new_name} » existe déjà.")
+
+    updated = {
+        "labels": {
+            key: new_name if value == old_name else value
+            for key, value in learning.get("labels", {}).items()
+        },
+        "merchants": {
+            key: new_name if value == old_name else value
+            for key, value in learning.get("merchants", {}).items()
+        },
+        "deleted_categories": [
+            new_name if value == old_name else value
+            for value in learning.get("deleted_categories", [])
+        ],
+        "excluded_operations": list(
+            learning.get("excluded_operations", [])
+        ),
+        "category_names": sorted(
+            {
+                new_name if name == old_name else name
+                for name in learning.get("category_names", [])
+            },
+            key=str.casefold,
+        ),
+        "category_hierarchy": {
+            (
+                new_name if child == old_name else child
+            ): (
+                new_name if parent == old_name else parent
+            )
+            for child, parent in learning.get("category_hierarchy", {}).items()
+        },
+    }
+    return updated
+
+
 def pull_latest(project_root: Path) -> tuple[str, str]:
     """Met à jour la branche courante depuis origin."""
     branch_result = subprocess.run(
@@ -910,22 +962,37 @@ class BudgetApp(tk.Tk):
             width=28,
         )
         self.managed_parent_combo.grid(row=0, column=3, sticky="w", padx=10)
+        ttk.Label(
+            self.category_management_frame,
+            text="Nouveau nom",
+        ).grid(row=0, column=4, sticky="w", padx=(12, 0))
+        self.managed_new_name_var = tk.StringVar()
+        ttk.Entry(
+            self.category_management_frame,
+            textvariable=self.managed_new_name_var,
+            width=28,
+        ).grid(row=0, column=5, sticky="w", padx=10)
 
+        ttk.Button(
+            self.category_management_frame,
+            text="Renommer",
+            command=self.rename_managed_category,
+        ).grid(row=1, column=0, sticky="w", pady=(12, 0))
         ttk.Button(
             self.category_management_frame,
             text="Créer / ranger",
             command=self.manage_category,
-        ).grid(row=1, column=0, sticky="w", pady=(12, 0))
+        ).grid(row=1, column=1, sticky="w", padx=10, pady=(12, 0))
         ttk.Button(
             self.category_management_frame,
             text="Retirer du parent",
             command=self.remove_category_parent,
-        ).grid(row=1, column=1, sticky="w", padx=10, pady=(12, 0))
+        ).grid(row=1, column=2, sticky="w", padx=10, pady=(12, 0))
         ttk.Button(
             self.category_management_frame,
             text="Supprimer",
             command=self.delete_category,
-        ).grid(row=1, column=2, sticky="w", padx=10, pady=(12, 0))
+        ).grid(row=1, column=3, sticky="w", padx=10, pady=(12, 0))
 
         self.category_management_text = tk.Text(
             self.category_management_frame,
@@ -937,7 +1004,7 @@ class BudgetApp(tk.Tk):
         self.category_management_text.grid(
             row=2,
             column=0,
-            columnspan=4,
+            columnspan=6,
             sticky="nsew",
             pady=(12, 0),
         )
@@ -1252,6 +1319,40 @@ class BudgetApp(tk.Tk):
         self.refresh_category_analysis()
         self.refresh()
         self.status.set(f"Catégorie « {category} » enregistrée.")
+
+    def rename_managed_category(self) -> None:
+        old_name = self.managed_category_var.get().strip()
+        new_name = self.managed_new_name_var.get().strip()
+        if not old_name or not new_name:
+            messagebox.showwarning(
+                "Noms manquants",
+                "Choisissez la catégorie à renommer puis saisissez le nouveau nom.",
+            )
+            return
+        try:
+            updated = rename_category(self.learning, old_name, new_name)
+            save_learning(updated)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Renommage impossible", str(exc))
+            return
+
+        self.learning = updated
+        for row in self.rows:
+            if row.get("category") == old_name:
+                row["category"] = new_name
+        apply_category_hierarchy(
+            self.rows,
+            self.learning.get("category_hierarchy", {}),
+        )
+        self.managed_category_var.set(new_name)
+        self.managed_new_name_var.set("")
+        self.managed_parent_var.set(
+            self.learning.get("category_hierarchy", {}).get(new_name) or "Aucune"
+        )
+        self.refresh_category_choices()
+        self.refresh_category_analysis()
+        self.refresh()
+        self.status.set(f"Catégorie renommée : « {old_name} » → « {new_name} ».")
 
     def remove_category_parent(self) -> None:
         category = self.managed_category_var.get().strip()
