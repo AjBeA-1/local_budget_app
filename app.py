@@ -247,14 +247,20 @@ def operation_category_key(
 
 def permanent_rules(learning: dict) -> list[tuple[str, str, str]]:
     """Retourne les règles permanentes sous forme (clé, libellé, catégorie)."""
-    rules: dict[str, tuple[str, str]] = {}
+    rules: dict[tuple[str, str], tuple[str, str]] = {}
     for key, category in learning.get("labels", {}).items():
-        rules[f"label:{key}"] = (key, category)
+        rules.setdefault(
+            (key.casefold(), category.casefold()),
+            (key, category),
+        )
     for key, category in learning.get("merchants", {}).items():
-        rules[f"merchant:{key}"] = (key, category)
+        rules.setdefault(
+            (key.casefold(), category.casefold()),
+            (key, category),
+        )
     return [
-        (rule_key, label, category)
-        for rule_key, (label, category) in sorted(
+        (f"rule:{label}", label, category)
+        for _, (label, category) in sorted(
             rules.items(),
             key=lambda item: item[1][0].casefold(),
         )
@@ -276,7 +282,10 @@ def remove_permanent_rule(
         "category_names": list(learning.get("category_names", [])),
         "category_hierarchy": dict(learning.get("category_hierarchy", {})),
     }
-    if rule_type == "label":
+    if rule_type == "rule":
+        updated["labels"].pop(key, None)
+        updated["merchants"].pop(key, None)
+    elif rule_type == "label":
         updated["labels"].pop(key, None)
     elif rule_type == "merchant":
         updated["merchants"].pop(key, None)
@@ -1456,13 +1465,20 @@ class BudgetApp(tk.Tk):
             return
 
         self.learning = updated
+        rule_key_value = rule_key.split(":", 1)[1]
         for row in self.rows:
             if (
-                rule_key.startswith("label:")
-                and normalize_label(row["label"]) == rule_key.split(":", 1)[1]
+                rule_key.startswith("rule:")
+                and (
+                    normalize_label(row["label"]) == rule_key_value
+                    or merchant_key(row["label"]) == rule_key_value
+                )
             ) or (
                 rule_key.startswith("merchant:")
-                and merchant_key(row["label"]) == rule_key.split(":", 1)[1]
+                and merchant_key(row["label"]) == rule_key_value
+            ) or (
+                rule_key.startswith("label:")
+                and normalize_label(row["label"]) == rule_key_value
             ):
                 row["category"] = UNKNOWN_CATEGORY
 
