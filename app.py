@@ -127,6 +127,9 @@ def set_category_parent(
         "merchants": dict(learning.get("merchants", {})),
         "deleted_categories": list(learning.get("deleted_categories", [])),
         "excluded_operations": list(learning.get("excluded_operations", [])),
+        "operation_categories": dict(
+            learning.get("operation_categories", {})
+        ),
         "category_names": sorted(
             set(learning.get("category_names", [])) | {category},
             key=str.casefold,
@@ -234,6 +237,15 @@ def operation_exclusion_key(
     ))
 
 
+def operation_category_key(
+    date: datetime,
+    amount: float,
+    label: str,
+) -> str:
+    """Clé persistante pour une catégorisation ponctuelle."""
+    return operation_exclusion_key(date, amount, label)
+
+
 def filter_categories(categories: list[str], typed: str) -> list[str]:
     """Filtre les catégories sans modifier la saisie utilisateur."""
     prefix = typed.strip().casefold()
@@ -327,6 +339,7 @@ def load_learning() -> dict[str, dict[str, str]]:
             "merchants": {},
             "deleted_categories": [],
             "excluded_operations": [],
+            "operation_categories": {},
             "category_names": [],
             "category_hierarchy": {},
         }
@@ -342,6 +355,9 @@ def load_learning() -> dict[str, dict[str, str]]:
         "excluded_operations": data.get("excluded_operations", [])
         if isinstance(data.get("excluded_operations", []), list)
         else [],
+        "operation_categories": data.get("operation_categories", {})
+        if isinstance(data.get("operation_categories", {}), dict)
+        else {},
         "category_names": data.get("category_names", [])
         if isinstance(data.get("category_names", []), list)
         else [],
@@ -371,6 +387,9 @@ def remove_category(learning: dict, category: str) -> dict:
         "excluded_operations": list(
             learning.get("excluded_operations", [])
         ),
+        "operation_categories": dict(
+            learning.get("operation_categories", {})
+        ),
         "category_names": [
             name
             for name in learning.get("category_names", [])
@@ -390,6 +409,11 @@ def remove_category(learning: dict, category: str) -> dict:
     updated["merchants"] = {
         key: value
         for key, value in updated["merchants"].items()
+        if value != category
+    }
+    updated["operation_categories"] = {
+        key: value
+        for key, value in updated["operation_categories"].items()
         if value != category
     }
     return updated
@@ -428,6 +452,10 @@ def rename_category(
         "excluded_operations": list(
             learning.get("excluded_operations", [])
         ),
+        "operation_categories": {
+            key: new_name if value == old_name else value
+            for key, value in learning.get("operation_categories", {}).items()
+        },
         "category_names": sorted(
             {
                 new_name if name == old_name else name
@@ -510,6 +538,9 @@ def categorize(
         exclusion_key = operation_exclusion_key(date, amount, label)
         if exclusion_key in learning.get("excluded_operations", []):
             return UNKNOWN_CATEGORY
+        category_key = operation_category_key(date, amount, label)
+        if category_key in learning.get("operation_categories", {}):
+            return learning["operation_categories"][category_key]
 
     # Une correction utilisateur a toujours priorité sur les règles automatiques.
     if normalized in learning["labels"] and learning["labels"][normalized].casefold() not in deleted_categories:
@@ -1476,6 +1507,9 @@ class BudgetApp(tk.Tk):
                 set(self.learning.get("excluded_operations", []))
                 | {exclusion_key}
             ),
+            "operation_categories": dict(
+                self.learning.get("operation_categories", {})
+            ),
         }
         try:
             save_learning(updated)
@@ -1596,6 +1630,9 @@ class BudgetApp(tk.Tk):
             "excluded_operations": list(
                 self.learning.get("excluded_operations", [])
             ),
+            "operation_categories": dict(
+                self.learning.get("operation_categories", {})
+            ),
             "deleted_categories": [
                 deleted
                 for deleted in self.learning.get("deleted_categories", [])
@@ -1653,33 +1690,41 @@ class BudgetApp(tk.Tk):
             return
 
         selected["category"] = category
-        if category not in self.learning.get("category_names", []):
-            updated = {
-                "labels": dict(self.learning.get("labels", {})),
-                "merchants": dict(self.learning.get("merchants", {})),
-                "excluded_operations": list(
-                    self.learning.get("excluded_operations", [])
-                ),
-                "deleted_categories": list(
-                    self.learning.get("deleted_categories", [])
-                ),
-                "category_names": sorted(
-                    set(self.learning.get("category_names", [])) | {category},
-                    key=str.casefold,
-                ),
-                "category_hierarchy": dict(
-                    self.learning.get("category_hierarchy", {})
-                ),
-            }
-            try:
-                save_learning(updated)
-            except OSError as exc:
-                messagebox.showerror(
-                    "Sauvegarde impossible",
-                    f"Impossible d’enregistrer la catégorie : {exc}",
-                )
-                return
-            self.learning = updated
+        operation_key = operation_category_key(
+            selected["date"],
+            selected["amount"],
+            selected["label"],
+        )
+        updated = {
+            "labels": dict(self.learning.get("labels", {})),
+            "merchants": dict(self.learning.get("merchants", {})),
+            "excluded_operations": list(
+                self.learning.get("excluded_operations", [])
+            ),
+            "deleted_categories": list(
+                self.learning.get("deleted_categories", [])
+            ),
+            "category_names": sorted(
+                set(self.learning.get("category_names", [])) | {category},
+                key=str.casefold,
+            ),
+            "category_hierarchy": dict(
+                self.learning.get("category_hierarchy", {})
+            ),
+            "operation_categories": dict(
+                self.learning.get("operation_categories", {})
+            ),
+        }
+        updated["operation_categories"][operation_key] = category
+        try:
+            save_learning(updated)
+        except OSError as exc:
+            messagebox.showerror(
+                "Sauvegarde impossible",
+                f"Impossible d’enregistrer la catégorie : {exc}",
+            )
+            return
+        self.learning = updated
 
         self.learn_category_var.set("")
         self.refresh()
