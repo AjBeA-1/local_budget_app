@@ -14,7 +14,8 @@ La fenêtre permet de :
 1. choisir un CSV ;
 2. associer les colonnes Date, Montant, Libellé et éventuellement Catégorie ;
 3. sélectionner un mois et saisir un budget ;
-4. exporter un rapport HTML autonome.
+4. renseigner les catégories inconnues, qui seront mémorisées ;
+5. exporter un rapport HTML autonome.
 
 La lecture du CSV et la génération du rapport sont entièrement locales. Aucun serveur ni service externe n’est nécessaire.
 
@@ -33,3 +34,9 @@ Le format suivant est pris en charge directement :
 ```
 
 Dans ce format, `Date Opération` est utilisée comme date, la première colonne `Solde` comme montant de l’opération, `Libellé Suggéré` comme libellé, et `Catégorie` comme catégorie. Les colonnes dupliquées sont automatiquement numérotées (`Solde (2)` pour le solde du compte).
+
+## Apprentissage des catégories
+
+Les opérations sans catégorie reconnue apparaissent dans la liste « Opération inconnue ». Choisissez-en une, saisissez une catégorie puis cliquez sur **Apprendre**.
+
+Les catégories sont enregistrées dans `learned_categories.json`, à côté de `app.py`. Elles restent sur votre appareil et sont réutilisées automatiquement lors des prochains CSV. La correspondance retire les dates, numéros de carte et montants pour reconnaître le même marchand malgré les variations de libellé.

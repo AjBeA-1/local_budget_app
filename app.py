@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import html
+import json
 import re
 import tkinter as tk
 import webbrowser
@@ -22,6 +23,8 @@ DATE_FORMATS = (
     "%d.%m.%Y",
     "%d/%m/%y",
 )
+UNKNOWN_CATEGORY = "À catégoriser"
+LEARNING_FILE = Path(__file__).with_name("learned_categories.json")
 
 
 def parse_amount(value: str) -> float | None:
@@ -69,9 +72,67 @@ def detect_column(headers: list[str], patterns: tuple[str, ...]) -> str:
     return ""
 
 
-def categorize(label: str, supplied: str = "") -> str:
-    if supplied:
+def normalize_label(label: str) -> str:
+    """Normalise un libellé pour retrouver une opération similaire."""
+    normalized = re.sub(r"[^\w\s]", " ", label.casefold(), flags=re.UNICODE)
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    return normalized
+
+
+def merchant_key(label: str) -> str:
+    """Retire les dates, numéros de carte et montants pour isoler le marchand."""
+    key = label.casefold()
+    key = re.sub(r"\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b", " ", key)
+    key = re.sub(r"\b(?:cb\s*[*]?\s*|carte\s*)\d+\b", " ", key)
+    key = re.sub(r"\b\d{5,}\b", " ", key)
+    key = re.sub(r"\b\d+\b", " ", key)
+    key = re.sub(r"[^\w\s]", " ", key)
+    return re.sub(r"\s+", " ", key).strip()
+
+
+def load_learning() -> dict[str, dict[str, str]]:
+    """Charge les apprentissages locaux sans dépendance externe."""
+    try:
+        data = json.loads(LEARNING_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"labels": {}, "merchants": {}}
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"Le fichier d’apprentissage est invalide : {LEARNING_FILE}"
+        ) from exc
+    return {
+        "labels": data.get("labels", {}),
+        "merchants": data.get("merchants", {}),
+    }
+
+
+def save_learning(learning: dict[str, dict[str, str]]) -> None:
+    """Sauvegarde les catégories apprises sur cet appareil."""
+    LEARNING_FILE.write_text(
+        json.dumps(learning, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
+def categorize(
+    label: str,
+    supplied: str = "",
+    learning: dict[str, dict[str, str]] | None = None,
+) -> str:
+    learning = learning or load_learning()
+    normalized = normalize_label(label)
+    merchant = merchant_key(label)
+
+    # Une correction utilisateur a toujours priorité sur les règles automatiques.
+    if normalized in learning["labels"]:
+        return learning["labels"][normalized]
+    if merchant and merchant in learning["merchants"]:
+        return learning["merchants"][merchant]
+
+    supplied = supplied.strip()
+    if supplied and supplied.casefold() not in {"non catégorisé", "non categorise", "inconnu"}:
         return supplied
+
     lower = label.casefold()
     rules = (
         ("Logement", r"loyer|rent|immobilier|edf|électricité|gaz|eau|assurance habitation"),
@@ -86,7 +147,7 @@ def categorize(label: str, supplied: str = "") -> str:
     for name, pattern in rules:
         if re.search(pattern, lower):
             return name
-    return "Autres"
+    return UNKNOWN_CATEGORY
 
 
 def read_csv(path: Path, encoding: str = "utf-8-sig") -> tuple[list[str], list[dict[str, str]]]:
@@ -210,7 +271,15 @@ class BudgetApp(tk.Tk):
         self.source_rows: list[dict[str, str]] = []
         self.headers: list[str] = []
         self.current_month = ""
+        load_error = ""
+        try:
+            self.learning = load_learning()
+        except (OSError, ValueError) as exc:
+            self.learning = {"labels": {}, "merchants": {}}
+            load_error = str(exc)
         self._build_ui()
+        if load_error:
+            messagebox.showerror("Apprentissage indisponible", load_error)
 
     def _build_ui(self) -> None:
         style = ttk.Style(self)
@@ -262,6 +331,23 @@ class BudgetApp(tk.Tk):
         self.status = tk.StringVar(value="Sélectionnez un fichier CSV.")
         ttk.Label(main, textvariable=self.status).pack(anchor="w", pady=(14, 8))
 
+        learning_frame = ttk.LabelFrame(main, text="4. Apprentissage des catégories", padding=14)
+        learning_frame.pack(fill="x", pady=(0, 14))
+        ttk.Label(learning_frame, text="Opération inconnue").grid(row=0, column=0, sticky="w")
+        self.unknown_var = tk.StringVar()
+        self.unknown_combo = ttk.Combobox(
+            learning_frame, textvariable=self.unknown_var, state="readonly", width=58
+        )
+        self.unknown_combo.grid(row=0, column=1, sticky="w", padx=10)
+        ttk.Label(learning_frame, text="Catégorie").grid(row=0, column=2, sticky="w", padx=(12, 0))
+        self.learn_category_var = tk.StringVar()
+        ttk.Entry(learning_frame, textvariable=self.learn_category_var, width=22).grid(
+            row=0, column=3, sticky="w", padx=10
+        )
+        ttk.Button(learning_frame, text="Apprendre", command=self.learn_category).grid(
+            row=0, column=4, sticky="w"
+        )
+
         output = ttk.LabelFrame(main, text="Résumé", padding=14)
         output.pack(fill="both", expand=True)
         self.summary = tk.Text(output, height=14, wrap="word", state="disabled", font=("TkDefaultFont", 11))
@@ -308,7 +394,11 @@ class BudgetApp(tk.Tk):
             if date is None or amount is None:
                 continue
             label = source.get(label_key, "") if label_key else f"Opération {index}"
-            category = categorize(label, source.get(category_key, "") if category_key else "")
+            category = categorize(
+                label,
+                source.get(category_key, "") if category_key else "",
+                self.learning,
+            )
             parsed.append({"date": date, "amount": amount, "label": label, "category": category,
                            "month": date.strftime("%Y-%m")})
 
@@ -321,6 +411,57 @@ class BudgetApp(tk.Tk):
         self.month_var.set(months[0])
         self.status.set(f"{len(parsed)} opérations valides sur {len(months)} mois.")
         self.refresh()
+        self.refresh_unknown_operations()
+
+    def refresh_unknown_operations(self) -> None:
+        unknown = sorted({
+            row["label"] for row in self.rows if row["category"] == UNKNOWN_CATEGORY
+        })
+        self.unknown_combo["values"] = unknown
+        if unknown:
+            self.unknown_var.set(unknown[0])
+        else:
+            self.unknown_var.set("")
+
+    def learn_category(self) -> None:
+        label = self.unknown_var.get().strip()
+        category = self.learn_category_var.get().strip()
+        if not label or not category:
+            messagebox.showwarning(
+                "Informations manquantes",
+                "Choisissez une opération inconnue et saisissez une catégorie.",
+            )
+            return
+
+        normalized = normalize_label(label)
+        merchant = merchant_key(label)
+        updated = {
+            "labels": dict(self.learning["labels"]),
+            "merchants": dict(self.learning["merchants"]),
+        }
+        updated["labels"][normalized] = category
+        if merchant:
+            updated["merchants"][merchant] = category
+        try:
+            save_learning(updated)
+        except OSError as exc:
+            messagebox.showerror(
+                "Sauvegarde impossible",
+                f"Impossible d’enregistrer la catégorie : {exc}",
+            )
+            return
+        self.learning = updated
+
+        for row in self.rows:
+            if (
+                normalize_label(row["label"]) == normalized
+                or (merchant and merchant_key(row["label"]) == merchant)
+            ):
+                row["category"] = category
+        self.learn_category_var.set("")
+        self.refresh()
+        self.refresh_unknown_operations()
+        self.status.set(f"Catégorie « {category} » enregistrée pour « {label} ».")
 
     def refresh(self) -> None:
         if not self.rows or not self.month_var.get():
