@@ -1018,8 +1018,8 @@ document.addEventListener("change", event => {{
 </head><body><main>
 <div class="eyebrow">Période budgétaire locale</div><h1>{period_label}</h1>
 <div class="kpis">
-<div class="card kpi"><span>Dépenses</span><b class="negative">{euro(expenses)}</b></div>
 <div class="card kpi"><span>Revenus</span><b class="positive">{euro(income)}</b></div>
+<div class="card kpi"><span>Dépenses</span><b class="negative">{euro(expenses)}</b></div>
 <div class="card kpi"><span>Solde</span><b class="{'positive' if balance >= 0 else 'negative'}">{euro(balance)}</b></div>
 </div>
 <div class="chart-grid">{income_pie}{expense_pie}</div>
