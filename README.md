@@ -11,13 +11,15 @@ python3 app.py
 
 La fenêtre permet de :
 
-1. choisir un CSV ;
+1. sélectionner un dossier contenant les CSV ;
 2. cliquer sur **Analyser** ;
 3. afficher la zone **Colonnes** seulement si une correspondance doit être corrigée ;
 4. sélectionner une période et saisir un budget ;
 5. consulter les revenus détaillés avec leur date et leur montant ;
 6. renseigner les catégories inconnues, qui seront mémorisées ;
 7. exporter un rapport HTML autonome.
+
+Le dossier par défaut est `Téléchargements/imports opérations`. Tous les fichiers `.csv` présents directement dans ce dossier sont lus ensemble. Le bouton **Choisir un dossier…** permet d’utiliser un autre répertoire. Les sous-dossiers ne sont pas parcourus.
 
 La zone **2. Colonnes** est masquée par défaut. Le bouton **Afficher les colonnes** permet de la replier ou de la déplier lorsque le format CSV nécessite une correction manuelle.
 

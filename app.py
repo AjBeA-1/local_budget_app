@@ -30,6 +30,7 @@ UNKNOWN_CATEGORY = "À catégoriser"
 INCOME_ANCHOR_PREFIX = "vir sepa commissariat a l energie"
 LEARNING_FILE = Path(__file__).with_name("learned_categories.json")
 PROJECT_ROOT = Path(__file__).resolve().parent
+DEFAULT_IMPORT_DIRECTORY = Path.home() / "Downloads" / "imports opérations"
 
 
 def parse_amount(value: str) -> float | None:
@@ -276,6 +277,48 @@ def read_csv(path: Path, encoding: str = "utf-8-sig") -> tuple[list[str], list[d
         return headers, rows
 
 
+def read_csv_directory(
+    directory: Path,
+    encoding: str = "utf-8-sig",
+) -> tuple[list[str], list[dict[str, str]], list[str]]:
+    """Lit tous les CSV directs d'un dossier et conserve les erreurs."""
+    if not directory.is_dir():
+        raise ValueError(f"Le dossier n’existe pas : {directory}")
+
+    csv_paths = sorted(
+        (
+            path
+            for path in directory.iterdir()
+            if path.is_file() and path.suffix.casefold() == ".csv"
+        ),
+        key=lambda path: path.name.casefold(),
+    )
+    if not csv_paths:
+        raise ValueError(f"Aucun fichier CSV trouvé dans : {directory}")
+
+    headers: list[str] = []
+    rows: list[dict[str, str]] = []
+    errors: list[str] = []
+    for csv_path in csv_paths:
+        try:
+            file_headers, file_rows = read_csv(csv_path, encoding)
+        except (OSError, UnicodeError, csv.Error, ValueError) as exc:
+            errors.append(f"{csv_path.name} : {exc}")
+            continue
+        if not file_rows:
+            errors.append(f"{csv_path.name} : aucune opération trouvée")
+            continue
+        for header in file_headers:
+            if header not in headers:
+                headers.append(header)
+        rows.extend(file_rows)
+
+    if not rows:
+        details = "\n".join(errors)
+        raise ValueError(f"Aucune opération valide n’a pu être lue.\n{details}")
+    return headers, rows, errors
+
+
 def euro(value: float) -> str:
     sign = "-" if value < 0 else ""
     absolute = f"{abs(value):,.2f}".replace(",", " ").replace(".", ",")
@@ -395,6 +438,7 @@ class BudgetApp(tk.Tk):
             self.learning = {"labels": {}, "merchants": {}}
             load_error = str(exc)
         self._build_ui()
+        self.load_directory(DEFAULT_IMPORT_DIRECTORY)
         if load_error:
             messagebox.showerror("Apprentissage indisponible", load_error)
 
@@ -415,13 +459,20 @@ class BudgetApp(tk.Tk):
             text="Mettre à jour",
             command=self.update_app,
         ).pack(side="right")
-        ttk.Label(main, text="Importez un CSV, choisissez les colonnes, puis exportez un rapport HTML hors ligne.").pack(anchor="w", pady=(4, 18))
+        ttk.Label(
+            main,
+            text="Chargez un dossier de CSV, vérifiez les colonnes, puis exportez un rapport HTML hors ligne.",
+        ).pack(anchor="w", pady=(4, 18))
 
-        controls = ttk.LabelFrame(main, text="1. Fichier CSV", padding=14)
+        controls = ttk.LabelFrame(main, text="1. Répertoire CSV", padding=14)
         controls.pack(fill="x")
         button_row = ttk.Frame(controls)
         button_row.pack(fill="x")
-        ttk.Button(button_row, text="Choisir un CSV…", command=self.choose_file).pack(side="left")
+        ttk.Button(
+            button_row,
+            text="Choisir un dossier…",
+            command=self.choose_directory,
+        ).pack(side="left")
         ttk.Button(button_row, text="Analyser", command=self.analyze).pack(side="left", padx=(10, 0))
         self.mapping_toggle_button = ttk.Button(
             button_row,
@@ -429,8 +480,8 @@ class BudgetApp(tk.Tk):
             command=self.toggle_mapping,
         )
         self.mapping_toggle_button.pack(side="left", padx=(10, 0))
-        self.file_label = ttk.Label(button_row, text="Aucun fichier")
-        self.file_label.pack(side="left", padx=12)
+        self.directory_label = ttk.Label(button_row, text=str(DEFAULT_IMPORT_DIRECTORY))
+        self.directory_label.pack(side="left", padx=12)
 
         self.mapping_frame = ttk.LabelFrame(main, text="2. Colonnes", padding=14)
         self.mapping_visible = False
@@ -472,7 +523,7 @@ class BudgetApp(tk.Tk):
             command=self.export,
         ).grid(row=0, column=5, padx=(10, 0))
 
-        self.status = tk.StringVar(value="Sélectionnez un fichier CSV.")
+        self.status = tk.StringVar(value="Chargement du dossier CSV par défaut…")
         ttk.Label(main, textvariable=self.status).pack(anchor="w", pady=(14, 8))
 
         learning_frame = ttk.LabelFrame(main, text="4. Apprentissage des catégories", padding=14)
@@ -524,13 +575,23 @@ class BudgetApp(tk.Tk):
             self.mapping_toggle_button.configure(text="Masquer les colonnes")
             self.mapping_visible = True
 
-    def choose_file(self) -> None:
-        path = filedialog.askopenfilename(filetypes=[("CSV", "*.csv"), ("Tous les fichiers", "*.*")])
-        if not path:
+    def choose_directory(self) -> None:
+        directory = filedialog.askdirectory(
+            initialdir=DEFAULT_IMPORT_DIRECTORY,
+            mustexist=True,
+        )
+        if not directory:
             return
+        self.load_directory(Path(directory))
+
+    def load_directory(self, directory: Path) -> None:
+        self.headers = []
+        self.source_rows = []
         try:
-            self.headers, self.source_rows = read_csv(Path(path))
-        except Exception as exc:
+            self.headers, self.source_rows, errors = read_csv_directory(directory)
+        except (OSError, ValueError) as exc:
+            self.directory_label.configure(text=str(directory))
+            self.status.set(str(exc))
             messagebox.showerror("Lecture impossible", str(exc))
             return
 
@@ -543,12 +604,26 @@ class BudgetApp(tk.Tk):
             "libellé suggéré", "libelle suggere", "label", "description", "tiers", "libellé", "libelle"
         )))
         self.mapping_vars["category"][0].set(detect_column(self.headers, ("catég", "categ", "category")))
-        self.file_label.config(text=f"{Path(path).name} · {len(self.source_rows)} lignes")
-        self.status.set("Colonnes détectées. Cliquez sur Analyser ; affichez les colonnes si nécessaire.")
+        self.directory_label.configure(text=str(directory))
+        csv_count = sum(
+            1
+            for path in directory.iterdir()
+            if path.is_file() and path.suffix.casefold() == ".csv"
+        )
+        self.status.set(
+            f"{len(self.source_rows)} opérations trouvées dans "
+            f"{csv_count} CSV."
+        )
+        if errors:
+            details = "\n".join(errors)
+            messagebox.showwarning(
+                "Certains CSV ont été ignorés",
+                details,
+            )
 
     def analyze(self) -> None:
         if not self.source_rows:
-            messagebox.showwarning("CSV manquant", "Choisissez d’abord un fichier CSV.")
+            messagebox.showwarning("Dossier CSV manquant", "Choisissez d’abord un dossier CSV.")
             return
         date_key = self.mapping_vars["date"][0].get()
         amount_key = self.mapping_vars["amount"][0].get()
