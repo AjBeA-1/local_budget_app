@@ -280,7 +280,7 @@ def read_csv(path: Path, encoding: str = "utf-8-sig") -> tuple[list[str], list[d
 def read_csv_directory(
     directory: Path,
     encoding: str = "utf-8-sig",
-) -> tuple[list[str], list[dict[str, str]], list[str]]:
+) -> tuple[list[str], list[dict[str, str]], list[str], int]:
     """Lit tous les CSV directs d'un dossier et conserve les erreurs."""
     if not directory.is_dir():
         raise ValueError(f"Le dossier n’existe pas : {directory}")
@@ -299,6 +299,8 @@ def read_csv_directory(
     headers: list[str] = []
     rows: list[dict[str, str]] = []
     errors: list[str] = []
+    seen_signatures: set[tuple[str, ...]] = set()
+    duplicate_count = 0
     for csv_path in csv_paths:
         try:
             file_headers, file_rows = read_csv(csv_path, encoding)
@@ -308,15 +310,54 @@ def read_csv_directory(
         if not file_rows:
             errors.append(f"{csv_path.name} : aucune opération trouvée")
             continue
+        for row in file_rows:
+            signature = operation_signature(row, file_headers)
+            if signature in seen_signatures:
+                duplicate_count += 1
+                continue
+            rows.append(row)
+            seen_signatures.add(signature)
         for header in file_headers:
             if header not in headers:
                 headers.append(header)
-        rows.extend(file_rows)
 
     if not rows:
         details = "\n".join(errors)
         raise ValueError(f"Aucune opération valide n’a pu être lue.\n{details}")
-    return headers, rows, errors
+    return headers, rows, errors, duplicate_count
+
+
+def operation_signature(
+    row: dict[str, str],
+    headers: list[str],
+) -> tuple[str, ...]:
+    """Identifie une opération sans tenir compte du solde de compte."""
+    date_key = detect_column(headers, ("date opération", "date op", "date"))
+    amount_key = detect_column(
+        headers,
+        ("montant", "amount", "somme", "solde", "valeur"),
+    )
+    label_key = detect_column(
+        headers,
+        ("libellé suggéré", "libelle suggere", "label", "description", "tiers", "libellé", "libelle"),
+    )
+    raw_label_key = detect_column(headers, ("libellé", "libelle"))
+    account_key = detect_column(
+        headers,
+        ("numéro compte", "numero compte", "account"),
+    )
+    comment_key = detect_column(headers, ("commentaire", "comment"))
+
+    date = parse_date(row.get(date_key, ""))
+    amount = parse_amount(row.get(amount_key, ""))
+    return (
+        date.isoformat() if date else row.get(date_key, "").strip().casefold(),
+        f"{amount:.2f}" if amount is not None else row.get(amount_key, "").strip().casefold(),
+        normalize_label(row.get(label_key, "")),
+        normalize_label(row.get(raw_label_key, "")),
+        normalize_label(row.get(account_key, "")),
+        normalize_label(row.get(comment_key, "")),
+    )
 
 
 def euro(value: float) -> str:
@@ -499,13 +540,16 @@ class BudgetApp(tk.Tk):
             combo.grid(row=index, column=1, sticky="w", padx=10)
             self.mapping_vars[key] = (variable, combo)
 
-        self.options_frame = ttk.LabelFrame(main, text="3. Période et budget", padding=14)
+        self.options_frame = ttk.LabelFrame(main, text="3. Période budget", padding=14)
         self.options_frame.pack(fill="x")
-        ttk.Label(self.options_frame, text="Période").grid(row=0, column=0, sticky="w")
+        ttk.Label(self.options_frame, text="Période budget").grid(
+            row=0, column=0, sticky="w"
+        )
         self.month_var = tk.StringVar()
         self.month_combo = ttk.Combobox(
-            self.options_frame, textvariable=self.month_var, state="readonly", width=22
+            self.options_frame, textvariable=self.month_var, state="readonly", width=34
         )
+        self.month_combo.bind("<<ComboboxSelected>>", lambda _event: self.refresh())
         self.month_combo.grid(row=0, column=1, sticky="w", padx=10)
         ttk.Label(self.options_frame, text="Budget (€)").grid(
             row=0, column=2, sticky="w", padx=(20, 0)
@@ -588,7 +632,7 @@ class BudgetApp(tk.Tk):
         self.headers = []
         self.source_rows = []
         try:
-            self.headers, self.source_rows, errors = read_csv_directory(directory)
+            self.headers, self.source_rows, errors, duplicate_count = read_csv_directory(directory)
         except (OSError, ValueError) as exc:
             self.directory_label.configure(text=str(directory))
             self.status.set(str(exc))
@@ -612,7 +656,8 @@ class BudgetApp(tk.Tk):
         )
         self.status.set(
             f"{len(self.source_rows)} opérations trouvées dans "
-            f"{csv_count} CSV."
+            f"{csv_count} CSV"
+            f" · {duplicate_count} doublon(s) ignoré(s)."
         )
         if errors:
             details = "\n".join(errors)

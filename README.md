@@ -21,7 +21,11 @@ La fenêtre permet de :
 
 Le dossier par défaut est `Téléchargements/imports operations`. Tous les fichiers `.csv` présents directement dans ce dossier sont lus ensemble. Le bouton **Choisir un dossier…** permet d’utiliser un autre répertoire. Les sous-dossiers ne sont pas parcourus.
 
+Lorsque plusieurs CSV se recouvrent, les opérations identiques sont fusionnées une seule fois. La signature utilise la date, le montant, le libellé, le numéro de compte et le commentaire, sans tenir compte du solde du compte qui peut changer selon l’export.
+
 La zone **2. Colonnes** est masquée par défaut. Le bouton **Afficher les colonnes** permet de la replier ou de la déplier lorsque le format CSV nécessite une correction manuelle.
+
+Dans la section **3. Période budget**, choisissez la période à afficher. Chaque période commence à la date du virement salaire `Vir Sepa Commissariat A L'energie` et finit juste avant le virement suivant.
 
 Le résumé affiche la liste des revenus de la période sélectionnée avec leur date, leur libellé et leur montant. Le rapport HTML exporté contient également cette liste dans une section dédiée.
 
