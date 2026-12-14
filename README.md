@@ -31,7 +31,7 @@ Le résumé affiche la liste des revenus de la période sélectionnée avec leur
 
 Les périodes ne suivent plus les mois calendaires. Elles commencent à la date d’un revenu dont le libellé commence par `Vir Sepa Commissariat A L'energie`, puis se terminent juste avant le prochain revenu de ce type. La période la plus récente se termine à la dernière opération disponible.
 
-Le bouton **Mettre à jour** en haut à droite télécharge la dernière version depuis GitHub puis redémarre automatiquement l’application. Les catégories apprises dans `learned_categories.json` restent intactes.
+Le bouton **Mettre à jour** en haut à droite télécharge la dernière version depuis GitHub puis redémarre automatiquement l’application. Les catégories apprises dans `learned_categories.json` restent intactes. Le bouton **Fermer** placé juste dessous ferme la fenêtre.
 
 La lecture du CSV et la génération du rapport sont entièrement locales. Aucun serveur ni service externe n’est nécessaire.
 

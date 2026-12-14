@@ -495,11 +495,18 @@ class BudgetApp(tk.Tk):
         ttk.Label(title_row, text="Budget mensuel local", style="Title.TLabel").pack(
             side="left"
         )
+        top_buttons = ttk.Frame(title_row)
+        top_buttons.pack(side="right")
         ttk.Button(
-            title_row,
+            top_buttons,
             text="Mettre à jour",
             command=self.update_app,
-        ).pack(side="right")
+        ).pack(fill="x")
+        ttk.Button(
+            top_buttons,
+            text="Fermer",
+            command=self.destroy,
+        ).pack(fill="x", pady=(6, 0))
         ttk.Label(
             main,
             text="Chargez un dossier de CSV, vérifiez les colonnes, puis exportez un rapport HTML hors ligne.",
