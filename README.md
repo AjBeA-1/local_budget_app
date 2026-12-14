@@ -55,7 +55,7 @@ Dans ce format, `Date Opération` est utilisée comme date, la première colonne
 
 Les opérations sans catégorie reconnue apparaissent dans la liste « Opération inconnue ». Choisissez-en une, saisissez une catégorie puis cliquez sur **Apprendre**.
 
-Chaque opération inconnue affiche sa date, son montant et son libellé afin de faciliter son classement.
+Chaque opération inconnue affiche sa date, son montant et son libellé afin de faciliter son classement. Le champ reste compact et la liste déroulante conserve les détails complets.
 
 Le champ Catégorie est une liste déroulante éditable : il propose les catégories déjà utilisées ou apprises, mais vous pouvez aussi saisir une nouvelle catégorie. Une nouvelle valeur est ajoutée automatiquement aux choix suivants.
 

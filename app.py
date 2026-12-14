@@ -594,7 +594,7 @@ class BudgetApp(tk.Tk):
         ttk.Label(learning_frame, text="Opération inconnue").grid(row=0, column=0, sticky="w")
         self.unknown_var = tk.StringVar()
         self.unknown_combo = ttk.Combobox(
-            learning_frame, textvariable=self.unknown_var, state="readonly", width=78
+            learning_frame, textvariable=self.unknown_var, state="readonly", width=38
         )
         self.unknown_combo.grid(row=0, column=1, sticky="w", padx=10)
         ttk.Label(learning_frame, text="Catégorie").grid(row=0, column=2, sticky="w", padx=(12, 0))
