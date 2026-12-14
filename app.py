@@ -85,6 +85,142 @@ def normalize_label(label: str) -> str:
     return normalized
 
 
+def get_all_categories(
+    learning: dict,
+    rows: list[dict] | None = None,
+) -> list[str]:
+    """Retourne toutes les catégories connues, même sans opération."""
+    categories = set(learning.get("category_names", []))
+    categories.update(learning.get("category_hierarchy", {}).keys())
+    categories.update(learning.get("category_hierarchy", {}).values())
+    categories.update(learning.get("labels", {}).values())
+    categories.update(learning.get("merchants", {}).values())
+    for row in rows or []:
+        category = row.get("category", "")
+        if category and category != UNKNOWN_CATEGORY:
+            categories.add(category)
+    deleted = {
+        category.casefold()
+        for category in learning.get("deleted_categories", [])
+    }
+    return sorted(
+        (category for category in categories if category.casefold() not in deleted),
+        key=str.casefold,
+    )
+
+
+def set_category_parent(
+    learning: dict,
+    category: str,
+    parent: str | None,
+) -> dict:
+    """Range une catégorie sous un parent, avec protection contre les cycles."""
+    category = category.strip()
+    parent = parent.strip() if parent else None
+    if not category:
+        raise ValueError("Le nom de la catégorie est obligatoire.")
+    if parent == category:
+        raise ValueError("Une catégorie ne peut pas être son propre parent.")
+
+    updated = {
+        "labels": dict(learning.get("labels", {})),
+        "merchants": dict(learning.get("merchants", {})),
+        "deleted_categories": list(learning.get("deleted_categories", [])),
+        "excluded_operations": list(learning.get("excluded_operations", [])),
+        "category_names": sorted(
+            set(learning.get("category_names", [])) | {category},
+            key=str.casefold,
+        ),
+        "category_hierarchy": dict(learning.get("category_hierarchy", {})),
+    }
+    if parent:
+        updated["category_names"] = sorted(
+            set(updated["category_names"]) | {parent},
+            key=str.casefold,
+        )
+        cursor = parent
+        while cursor:
+            if cursor == category:
+                raise ValueError("Ce rangement créerait une boucle de catégories.")
+            cursor = updated["category_hierarchy"].get(cursor)
+        updated["category_hierarchy"][category] = parent
+    else:
+        updated["category_hierarchy"].pop(category, None)
+    return updated
+
+
+def category_hierarchy_lines(
+    learning: dict,
+    rows: list[dict] | None = None,
+) -> list[str]:
+    """Construit une arborescence lisible des catégories."""
+    categories = get_all_categories(learning, rows)
+    hierarchy = learning.get("category_hierarchy", {})
+    children: dict[str, list[str]] = {}
+    for child, parent in hierarchy.items():
+        if child in categories and parent in categories:
+            children.setdefault(parent, []).append(child)
+
+    roots = [
+        category
+        for category in categories
+        if category not in hierarchy
+    ]
+    lines: list[str] = []
+
+    def add(category: str, depth: int) -> None:
+        lines.append(f"{'    ' * depth}• {category}")
+        for child in sorted(children.get(category, []), key=str.casefold):
+            add(child, depth + 1)
+
+    for root in sorted(roots, key=str.casefold):
+        add(root, 0)
+    return lines
+
+
+def apply_category_hierarchy(
+    rows: list[dict],
+    hierarchy: dict[str, str],
+) -> None:
+    for row in rows:
+        row["parent"] = hierarchy.get(row.get("category", ""))
+
+
+def category_display_entries(
+    categories: dict[str, float],
+    hierarchy: dict[str, str],
+) -> list[tuple[str, float, int]]:
+    """Retourne les totaux par catégorie avec leur niveau d'arborescence."""
+    totals = dict(categories)
+    for category, value in categories.items():
+        parent = hierarchy.get(category)
+        while parent:
+            totals[parent] = totals.get(parent, 0) + value
+            parent = hierarchy.get(parent)
+
+    children: dict[str, list[str]] = {}
+    for child, parent in hierarchy.items():
+        if child in totals and parent in totals:
+            children.setdefault(parent, []).append(child)
+
+    roots = [
+        category
+        for category in totals
+        if hierarchy.get(category) is None
+        or hierarchy.get(category) not in totals
+    ]
+    entries: list[tuple[str, float, int]] = []
+
+    def add(category: str, depth: int) -> None:
+        entries.append((category, totals[category], depth))
+        for child in sorted(children.get(category, []), key=str.casefold):
+            add(child, depth + 1)
+
+    for root in sorted(roots, key=str.casefold):
+        add(root, 0)
+    return entries
+
+
 def operation_exclusion_key(
     date: datetime,
     amount: float,
@@ -191,6 +327,8 @@ def load_learning() -> dict[str, dict[str, str]]:
             "merchants": {},
             "deleted_categories": [],
             "excluded_operations": [],
+            "category_names": [],
+            "category_hierarchy": {},
         }
     except json.JSONDecodeError as exc:
         raise ValueError(
@@ -204,6 +342,12 @@ def load_learning() -> dict[str, dict[str, str]]:
         "excluded_operations": data.get("excluded_operations", [])
         if isinstance(data.get("excluded_operations", []), list)
         else [],
+        "category_names": data.get("category_names", [])
+        if isinstance(data.get("category_names", []), list)
+        else [],
+        "category_hierarchy": data.get("category_hierarchy", {})
+        if isinstance(data.get("category_hierarchy", {}), dict)
+        else {},
     }
 
 
@@ -227,6 +371,16 @@ def remove_category(learning: dict, category: str) -> dict:
         "excluded_operations": list(
             learning.get("excluded_operations", [])
         ),
+        "category_names": [
+            name
+            for name in learning.get("category_names", [])
+            if name != category
+        ],
+        "category_hierarchy": {
+            child: parent
+            for child, parent in learning.get("category_hierarchy", {}).items()
+            if child != category and parent != category
+        },
     }
     updated["labels"] = {
         key: value
@@ -471,7 +625,11 @@ def euro(value: float) -> str:
     return f"{sign}{absolute} €"
 
 
-def build_report(rows: list[dict], period_key: str) -> str:
+def build_report(
+    rows: list[dict],
+    period_key: str,
+    hierarchy: dict[str, str] | None = None,
+) -> str:
     """Construit un rapport HTML autonome."""
     month_rows = [row for row in rows if row.get("period") == period_key]
     expenses = sum(-row["amount"] for row in month_rows if row["amount"] < 0)
@@ -482,12 +640,19 @@ def build_report(rows: list[dict], period_key: str) -> str:
         if row["amount"] < 0:
             categories[row["category"]] += -row["amount"]
 
+    hierarchy = hierarchy or {
+        row["category"]: row["parent"]
+        for row in rows
+        if row.get("parent")
+    }
     category_rows = ""
-    max_category = max(categories.values(), default=1)
-    for name, value in sorted(categories.items(), key=lambda item: item[1], reverse=True):
+    display_categories = category_display_entries(categories, hierarchy)
+    max_category = max((value for _, value, _ in display_categories), default=1)
+    for name, value, depth in display_categories:
         width = value / max_category * 100
         category_rows += (
-            f'<div class="bar-row"><span>{html.escape(name)}</span>'
+            f'<div class="bar-row"><span style="padding-left:{depth * 18}px">'
+            f'{html.escape(name)}</span>'
             f'<div class="track"><i style="width:{width:.1f}%"></i></div>'
             f'<b>{euro(value)}</b></div>'
         )
@@ -574,6 +739,7 @@ class BudgetApp(tk.Tk):
         self.period_labels: dict[str, str] = {}
         self.category_choices: list[str] = []
         self.category_analysis_visible = False
+        self.category_management_visible = False
         load_error = ""
         try:
             self.learning = load_learning()
@@ -702,13 +868,83 @@ class BudgetApp(tk.Tk):
         )
         ttk.Button(
             learning_frame,
+            text="Gérer les catégories",
+            command=self.toggle_category_management,
+        ).grid(row=1, column=0, sticky="w", pady=(12, 0))
+        ttk.Button(
+            learning_frame,
             text="Analyser les catégorisations",
             command=self.toggle_category_analysis,
-        ).grid(row=1, column=0, columnspan=5, sticky="w", pady=(12, 0))
+        ).grid(row=1, column=1, columnspan=4, sticky="w", pady=(12, 0))
+
+        self.category_management_frame = ttk.LabelFrame(
+            main,
+            text="5. Gestion des catégories",
+            padding=14,
+        )
+        ttk.Label(
+            self.category_management_frame,
+            text="Catégorie",
+        ).grid(row=0, column=0, sticky="w")
+        self.managed_category_var = tk.StringVar()
+        self.managed_category_combo = ttk.Combobox(
+            self.category_management_frame,
+            textvariable=self.managed_category_var,
+            state="normal",
+            width=28,
+        )
+        self.managed_category_combo.grid(row=0, column=1, sticky="w", padx=10)
+        self.managed_category_combo.bind(
+            "<<ComboboxSelected>>",
+            lambda _event: self.on_managed_category_selected(),
+        )
+        ttk.Label(
+            self.category_management_frame,
+            text="Sous-catégorie de",
+        ).grid(row=0, column=2, sticky="w", padx=(12, 0))
+        self.managed_parent_var = tk.StringVar(value="Aucune")
+        self.managed_parent_combo = ttk.Combobox(
+            self.category_management_frame,
+            textvariable=self.managed_parent_var,
+            state="normal",
+            width=28,
+        )
+        self.managed_parent_combo.grid(row=0, column=3, sticky="w", padx=10)
+
+        ttk.Button(
+            self.category_management_frame,
+            text="Créer / ranger",
+            command=self.manage_category,
+        ).grid(row=1, column=0, sticky="w", pady=(12, 0))
+        ttk.Button(
+            self.category_management_frame,
+            text="Retirer du parent",
+            command=self.remove_category_parent,
+        ).grid(row=1, column=1, sticky="w", padx=10, pady=(12, 0))
+        ttk.Button(
+            self.category_management_frame,
+            text="Supprimer",
+            command=self.delete_category,
+        ).grid(row=1, column=2, sticky="w", padx=10, pady=(12, 0))
+
+        self.category_management_text = tk.Text(
+            self.category_management_frame,
+            height=7,
+            wrap="word",
+            state="disabled",
+            font=("TkDefaultFont", 11),
+        )
+        self.category_management_text.grid(
+            row=2,
+            column=0,
+            columnspan=4,
+            sticky="nsew",
+            pady=(12, 0),
+        )
 
         self.category_analysis_frame = ttk.LabelFrame(
             main,
-            text="5. Analyse des catégories",
+            text="6. Analyse des catégorisations",
             padding=14,
         )
         ttk.Label(
@@ -727,12 +963,6 @@ class BudgetApp(tk.Tk):
             "<<ComboboxSelected>>",
             lambda _event: self.refresh_category_analysis(),
         )
-        ttk.Button(
-            self.category_analysis_frame,
-            text="Supprimer la catégorie",
-            command=self.delete_category,
-        ).grid(row=0, column=2, sticky="w", padx=(10, 0))
-
         ttk.Label(
             self.category_analysis_frame,
             text="Opération",
@@ -816,6 +1046,24 @@ class BudgetApp(tk.Tk):
             )
             self.category_analysis_visible = True
             self.refresh_category_analysis()
+
+    def toggle_category_management(self) -> None:
+        if self.category_management_visible:
+            self.category_management_frame.pack_forget()
+            self.category_management_visible = False
+        else:
+            before = (
+                self.category_analysis_frame
+                if self.category_analysis_visible
+                else self.output_frame
+            )
+            self.category_management_frame.pack(
+                before=before,
+                fill="x",
+                pady=(0, 14),
+            )
+            self.category_management_visible = True
+            self.refresh_category_management()
 
     def choose_directory(self) -> None:
         directory = filedialog.askdirectory(
@@ -914,6 +1162,10 @@ class BudgetApp(tk.Tk):
                     row["period_end"] = period["end"]
 
         self.rows = parsed
+        apply_category_hierarchy(
+            self.rows,
+            self.learning.get("category_hierarchy", {}),
+        )
         self.period_labels = {period["key"]: period["label"] for period in periods}
         labels = [period["label"] for period in reversed(periods)]
         self.month_combo["values"] = labels
@@ -947,27 +1199,84 @@ class BudgetApp(tk.Tk):
             self.unknown_var.set("")
 
     def refresh_category_choices(self) -> None:
-        categories = {
-            row["category"]
-            for row in self.rows
-            if row["category"] != UNKNOWN_CATEGORY
-        }
-        categories.update(self.learning["merchants"].values())
-        categories.update(self.learning["labels"].values())
-        deleted_categories = {
-            category.casefold()
-            for category in self.learning.get("deleted_categories", [])
-        }
-        categories = {
-            category
-            for category in categories
-            if category.casefold() not in deleted_categories
-        }
-        self.category_choices = sorted(
-            categories,
-            key=str.casefold,
-        )
+        self.category_choices = get_all_categories(self.learning, self.rows)
         self.learn_category_combo["values"] = self.category_choices
+        self.refresh_category_management()
+
+    def refresh_category_management(self) -> None:
+        categories = get_all_categories(self.learning, self.rows)
+        self.managed_category_combo["values"] = categories
+        self.managed_parent_combo["values"] = ["Aucune", *categories]
+        lines = category_hierarchy_lines(self.learning, self.rows)
+        self.category_management_text.configure(state="normal")
+        self.category_management_text.delete("1.0", "end")
+        self.category_management_text.insert(
+            "1.0",
+            "\n".join(lines) if lines else "Aucune catégorie.",
+        )
+        self.category_management_text.configure(state="disabled")
+
+    def on_managed_category_selected(self) -> None:
+        category = self.managed_category_var.get().strip()
+        parent = self.learning.get("category_hierarchy", {}).get(category)
+        self.managed_parent_var.set(parent or "Aucune")
+
+    def manage_category(self) -> None:
+        category = self.managed_category_var.get().strip()
+        parent = self.managed_parent_var.get().strip()
+        if not category:
+            messagebox.showwarning(
+                "Catégorie manquante",
+                "Saisissez une catégorie.",
+            )
+            return
+        if parent == "Aucune":
+            parent = None
+        try:
+            updated = set_category_parent(
+                self.learning,
+                category,
+                parent,
+            )
+            save_learning(updated)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Rangement impossible", str(exc))
+            return
+
+        self.learning = updated
+        apply_category_hierarchy(
+            self.rows,
+            self.learning.get("category_hierarchy", {}),
+        )
+        self.refresh_category_choices()
+        self.refresh_category_analysis()
+        self.refresh()
+        self.status.set(f"Catégorie « {category} » enregistrée.")
+
+    def remove_category_parent(self) -> None:
+        category = self.managed_category_var.get().strip()
+        if not category:
+            messagebox.showwarning(
+                "Catégorie manquante",
+                "Choisissez une catégorie.",
+            )
+            return
+        try:
+            updated = set_category_parent(self.learning, category, None)
+            save_learning(updated)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Modification impossible", str(exc))
+            return
+        self.learning = updated
+        apply_category_hierarchy(
+            self.rows,
+            self.learning.get("category_hierarchy", {}),
+        )
+        self.managed_parent_var.set("Aucune")
+        self.refresh_category_choices()
+        self.refresh_category_analysis()
+        self.refresh()
+        self.status.set(f"« {category} » est maintenant une catégorie principale.")
 
     def refresh_category_analysis(self) -> None:
         period_key = self.current_period_key()
@@ -1051,6 +1360,12 @@ class BudgetApp(tk.Tk):
             "deleted_categories": list(
                 self.learning.get("deleted_categories", [])
             ),
+            "category_names": list(
+                self.learning.get("category_names", [])
+            ),
+            "category_hierarchy": dict(
+                self.learning.get("category_hierarchy", {})
+            ),
             "excluded_operations": sorted(
                 set(self.learning.get("excluded_operations", []))
                 | {exclusion_key}
@@ -1085,7 +1400,7 @@ class BudgetApp(tk.Tk):
         )
 
     def delete_category(self) -> None:
-        category = self.category_analysis_var.get()
+        category = self.managed_category_var.get().strip()
         if not category:
             messagebox.showwarning(
                 "Catégorie manquante",
@@ -1109,11 +1424,16 @@ class BudgetApp(tk.Tk):
             )
             return
         self.learning = updated
+        apply_category_hierarchy(
+            self.rows,
+            self.learning.get("category_hierarchy", {}),
+        )
         for row in self.rows:
             if row["category"] == category:
                 row["category"] = UNKNOWN_CATEGORY
 
-        self.category_analysis_var.set("")
+        self.managed_category_var.set("")
+        self.managed_parent_var.set("Aucune")
         self.refresh()
         self.refresh_unknown_operations()
         self.refresh_category_choices()
@@ -1175,10 +1495,18 @@ class BudgetApp(tk.Tk):
                 for deleted in self.learning.get("deleted_categories", [])
                 if deleted.casefold() != category.casefold()
             ],
+            "category_names": list(self.learning.get("category_names", [])),
+            "category_hierarchy": dict(
+                self.learning.get("category_hierarchy", {})
+            ),
         }
         updated["labels"][normalized] = category
         if merchant:
             updated["merchants"][merchant] = category
+        updated["category_names"] = sorted(
+            set(updated["category_names"]) | {category},
+            key=str.casefold,
+        )
         try:
             save_learning(updated)
         except OSError as exc:
@@ -1228,7 +1556,13 @@ class BudgetApp(tk.Tk):
             "",
             "Dépenses par catégorie :",
         ]
-        lines.extend(f"  • {name} : {euro(value)}" for name, value in sorted(categories.items(), key=lambda item: item[1], reverse=True))
+        lines.extend(
+            f"{'    ' * depth}• {name} : {euro(value)}"
+            for name, value, depth in category_display_entries(
+                categories,
+                self.learning.get("category_hierarchy", {}),
+            )
+        )
         income_rows = sorted(
             (row for row in selected if row["amount"] > 0),
             key=lambda item: item["date"],
@@ -1265,7 +1599,11 @@ class BudgetApp(tk.Tk):
         if not period_key:
             messagebox.showwarning("Période manquante", "Sélectionnez une période.")
             return
-        report = build_report(self.rows, period_key)
+        report = build_report(
+            self.rows,
+            period_key,
+            self.learning.get("category_hierarchy", {}),
+        )
         Path(path).write_text(report, encoding="utf-8")
         self.status.set(f"Rapport exporté : {path}")
         if messagebox.askyesno("Rapport créé", "Ouvrir le rapport dans le navigateur ?"):

@@ -59,7 +59,9 @@ Chaque opération inconnue affiche sa date, son montant et son libellé afin de 
 
 Le champ Catégorie est une liste déroulante éditable : il propose les catégories déjà utilisées ou apprises, mais vous pouvez aussi saisir une nouvelle catégorie. Une nouvelle valeur est ajoutée automatiquement aux choix suivants.
 
-Le bouton **Analyser les catégorisations** affiche la zone 5. Choisissez une catégorie pour voir toutes les opérations de la période sélectionnée. **Exclure l'opération** remet uniquement l'opération choisie à `À catégoriser`. **Supprimer la catégorie** remet toutes les opérations correspondantes à `À catégoriser` et les fait réapparaître dans la zone 4.
+Le bouton **Gérer les catégories** affiche la zone 5. Saisissez une catégorie, choisissez sa catégorie parente ou `Aucune`, puis cliquez sur **Créer / ranger**. **Retirer du parent** transforme une sous-catégorie en catégorie principale. **Supprimer** retire la catégorie et remet ses opérations à `À catégoriser`. L’arborescence est affichée directement dans la zone.
+
+Le bouton **Analyser les catégorisations** affiche la zone 6. Choisissez une catégorie pour voir toutes les opérations de la période sélectionnée. **Exclure l'opération** remet uniquement l'opération choisie à `À catégoriser`. La suppression globale d’une catégorie se fait depuis la zone 5.
 
 Pendant la saisie, les suggestions sont filtrées automatiquement. Par exemple, `Voy` propose `Voyages`, sans remplacer votre texte ni déplacer le curseur.
 
