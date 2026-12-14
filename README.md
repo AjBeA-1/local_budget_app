@@ -53,7 +53,7 @@ Dans ce format, `Date Opération` est utilisée comme date, la première colonne
 
 ## Apprentissage des catégories
 
-Les opérations sans catégorie reconnue apparaissent dans la liste « Opération inconnue ». Choisissez-en une, saisissez une catégorie puis cliquez sur **Apprendre**.
+Les opérations sans catégorie reconnue apparaissent dans la liste « Opération inconnue ». Choisissez-en une, saisissez une catégorie puis cliquez sur **Apprendre** pour généraliser à toutes les opérations similaires. Cliquez sur **Catégoriser uniquement** pour affecter uniquement cette opération, sans apprendre le libellé pour les prochaines fois.
 
 Chaque opération inconnue affiche sa date, son montant et son libellé afin de faciliter son classement. Le champ reste compact et la liste déroulante conserve les détails complets.
 

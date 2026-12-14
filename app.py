@@ -920,6 +920,11 @@ class BudgetApp(tk.Tk):
         )
         ttk.Button(
             learning_frame,
+            text="Catégoriser uniquement",
+            command=self.categorize_one_operation,
+        ).grid(row=0, column=5, sticky="w", padx=(10, 0))
+        ttk.Button(
+            learning_frame,
             text="Gérer les catégories",
             command=self.toggle_category_management,
         ).grid(row=1, column=0, sticky="w", pady=(12, 0))
@@ -1630,6 +1635,60 @@ class BudgetApp(tk.Tk):
         self.refresh_category_choices()
         self.refresh_category_analysis()
         self.status.set(f"Catégorie « {category} » enregistrée pour « {label} ».")
+
+    def categorize_one_operation(self) -> None:
+        selected = self.unknown_options.get(self.unknown_var.get())
+        category = self.learn_category_var.get().strip()
+        if selected is None:
+            messagebox.showwarning(
+                "Opération manquante",
+                "Choisissez une opération inconnue.",
+            )
+            return
+        if not category:
+            messagebox.showwarning(
+                "Catégorie manquante",
+                "Saisissez une catégorie.",
+            )
+            return
+
+        selected["category"] = category
+        if category not in self.learning.get("category_names", []):
+            updated = {
+                "labels": dict(self.learning.get("labels", {})),
+                "merchants": dict(self.learning.get("merchants", {})),
+                "excluded_operations": list(
+                    self.learning.get("excluded_operations", [])
+                ),
+                "deleted_categories": list(
+                    self.learning.get("deleted_categories", [])
+                ),
+                "category_names": sorted(
+                    set(self.learning.get("category_names", [])) | {category},
+                    key=str.casefold,
+                ),
+                "category_hierarchy": dict(
+                    self.learning.get("category_hierarchy", {})
+                ),
+            }
+            try:
+                save_learning(updated)
+            except OSError as exc:
+                messagebox.showerror(
+                    "Sauvegarde impossible",
+                    f"Impossible d’enregistrer la catégorie : {exc}",
+                )
+                return
+            self.learning = updated
+
+        self.learn_category_var.set("")
+        self.refresh()
+        self.refresh_unknown_operations()
+        self.refresh_category_choices()
+        self.refresh_category_analysis()
+        self.status.set(
+            f"Opération catégorisée uniquement en « {category} »."
+        )
 
     def refresh(self) -> None:
         if not self.rows or not self.month_var.get():
