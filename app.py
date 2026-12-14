@@ -289,8 +289,9 @@ def categorize(
     lower = label.casefold()
     if is_supermarket_payment(label, amount):
         absolute_amount = abs(amount)
-        nearest_integer = round(absolute_amount)
-        if abs(absolute_amount - nearest_integer) <= 0.02 + 1e-9:
+        lower_integer = int(absolute_amount)
+        cents_above_integer = absolute_amount - lower_integer
+        if 0 <= cents_above_integer <= 0.02 + 1e-9:
             return "Carburants"
         return "Alimentation"
 
