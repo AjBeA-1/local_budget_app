@@ -1332,6 +1332,20 @@ class BudgetApp(tk.Tk):
             "<<ComboboxSelected>>",
             lambda _event: self.refresh_category_analysis(),
         )
+        self.show_rank_one_var = tk.BooleanVar(value=True)
+        self.show_subcategories_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(
+            self.category_analysis_frame,
+            text="Rang 1",
+            variable=self.show_rank_one_var,
+            command=self.refresh_category_analysis,
+        ).grid(row=0, column=2, sticky="w", padx=(14, 0))
+        ttk.Checkbutton(
+            self.category_analysis_frame,
+            text="Sous catégories",
+            variable=self.show_subcategories_var,
+            command=self.refresh_category_analysis,
+        ).grid(row=0, column=3, sticky="w", padx=(10, 0))
         ttk.Label(
             self.category_analysis_frame,
             text="Opération",
@@ -1784,8 +1798,20 @@ class BudgetApp(tk.Tk):
             if row.get("period") == period_key
             and row["category"] != UNKNOWN_CATEGORY
         ]
+        hierarchy = self.learning.get("category_hierarchy", {})
         categories = sorted(
-            {row["category"] for row in selected},
+            {
+                row["category"]
+                for row in selected
+                if (
+                    self.show_rank_one_var.get()
+                    and row["category"] not in hierarchy
+                )
+                or (
+                    self.show_subcategories_var.get()
+                    and row["category"] in hierarchy
+                )
+            },
             key=str.casefold,
         )
         self.category_analysis_combo["values"] = categories
