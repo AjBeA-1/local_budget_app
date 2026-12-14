@@ -14,14 +14,16 @@ La fenêtre permet de :
 1. choisir un CSV ;
 2. cliquer sur **Analyser** ;
 3. afficher la zone **Colonnes** seulement si une correspondance doit être corrigée ;
-4. sélectionner un mois et saisir un budget ;
+4. sélectionner une période et saisir un budget ;
 5. consulter les revenus détaillés avec leur date et leur montant ;
 6. renseigner les catégories inconnues, qui seront mémorisées ;
 7. exporter un rapport HTML autonome.
 
 La zone **2. Colonnes** est masquée par défaut. Le bouton **Afficher les colonnes** permet de la replier ou de la déplier lorsque le format CSV nécessite une correction manuelle.
 
-Le résumé affiche la liste des revenus du mois sélectionné avec leur date, leur libellé et leur montant. Le rapport HTML exporté contient également cette liste dans une section dédiée.
+Le résumé affiche la liste des revenus de la période sélectionnée avec leur date, leur libellé et leur montant. Le rapport HTML exporté contient également cette liste dans une section dédiée.
+
+Les périodes ne suivent plus les mois calendaires. Elles commencent à la date d’un revenu dont le libellé commence par `Vir Sepa Commissariat A L'energie`, puis se terminent juste avant le prochain revenu de ce type. La période la plus récente se termine à la dernière opération disponible.
 
 Le bouton **Mettre à jour** en haut à droite télécharge la dernière version depuis GitHub puis redémarre automatiquement l’application. Les catégories apprises dans `learned_categories.json` restent intactes.
 

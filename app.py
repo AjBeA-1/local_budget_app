@@ -13,7 +13,7 @@ import sys
 import tkinter as tk
 import webbrowser
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -27,6 +27,7 @@ DATE_FORMATS = (
     "%d/%m/%y",
 )
 UNKNOWN_CATEGORY = "À catégoriser"
+INCOME_ANCHOR_PREFIX = "vir sepa commissariat a l energie"
 LEARNING_FILE = Path(__file__).with_name("learned_categories.json")
 PROJECT_ROOT = Path(__file__).resolve().parent
 
@@ -92,6 +93,46 @@ def merchant_key(label: str) -> str:
     key = re.sub(r"\b\d+\b", " ", key)
     key = re.sub(r"[^\w\s]", " ", key)
     return re.sub(r"\s+", " ", key).strip()
+
+
+def is_income_anchor(label: str) -> bool:
+    """Détecte le revenu qui marque le début d'une période."""
+    normalized = re.sub(r"[^a-z0-9]+", " ", label.casefold())
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    return normalized.startswith(INCOME_ANCHOR_PREFIX)
+
+
+def assign_periods(rows: list[dict]) -> list[dict]:
+    """Regroupe les opérations entre deux revenus d'ancrage."""
+    anchors = sorted({
+        row["date"].date()
+        for row in rows
+        if row["amount"] > 0 and is_income_anchor(row["label"])
+    })
+    if not anchors:
+        raise ValueError(
+            "Aucun revenu commençant par "
+            "\"Vir Sepa Commissariat A L'energie\" n’a été trouvé."
+        )
+
+    latest_date = max(row["date"].date() for row in rows)
+    periods = []
+    for index, start in enumerate(anchors):
+        end = anchors[index + 1] if index + 1 < len(anchors) else latest_date + timedelta(days=1)
+        if end <= start:
+            continue
+        key = start.isoformat()
+        periods.append({
+            "key": key,
+            "start": start,
+            "end": end,
+            "label": f"{start.strftime('%d/%m/%Y')} → {(end - timedelta(days=1)).strftime('%d/%m/%Y')}",
+        })
+        for row in rows:
+            row_date = row["date"].date()
+            if start <= row_date < end:
+                row["period"] = key
+    return periods
 
 
 def load_learning() -> dict[str, dict[str, str]]:
@@ -241,9 +282,9 @@ def euro(value: float) -> str:
     return f"{sign}{absolute} €"
 
 
-def build_report(rows: list[dict], month: str, budget: float) -> str:
+def build_report(rows: list[dict], period_key: str, budget: float) -> str:
     """Construit un rapport HTML autonome."""
-    month_rows = [row for row in rows if row["month"] == month]
+    month_rows = [row for row in rows if row.get("period") == period_key]
     expenses = sum(-row["amount"] for row in month_rows if row["amount"] < 0)
     income = sum(row["amount"] for row in month_rows if row["amount"] > 0)
     balance = income - expenses
@@ -290,11 +331,20 @@ def build_report(rows: list[dict], month: str, budget: float) -> str:
 
     remaining = budget - expenses
     percent = min(expenses / budget * 100, 100) if budget else 0
-    month_label = datetime.strptime(month, "%Y-%m").strftime("%B %Y")
+    period = next(
+        (row for row in rows if row.get("period") == period_key),
+        None,
+    )
+    if period is None:
+        raise ValueError("Période introuvable.")
+    period_label = (
+        f'{period["period_start"].strftime("%d/%m/%Y")} → '
+        f'{(period["period_end"] - timedelta(days=1)).strftime("%d/%m/%Y")}'
+    )
 
     return f"""<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Budget — {month_label}</title>
+<title>Budget — {period_label}</title>
 <style>
 body{{margin:0;background:#eff4f1;color:#16231d;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}}
 main{{max-width:1080px;margin:auto;padding:32px 20px}}
@@ -310,7 +360,7 @@ h1{{font-size:42px;margin:5px 0 28px}}h2{{margin-top:0}}
 table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:10px;border-bottom:1px solid #d9e2dc}}th{{color:#627068;font-size:12px;text-transform:uppercase}}td:last-child{{text-align:right}}
 @media(max-width:700px){{.kpis{{grid-template-columns:1fr}}.bar-row{{grid-template-columns:90px 1fr 80px}}h1{{font-size:32px}}}}
 </style></head><body><main>
-<div class="eyebrow">Rapport mensuel local</div><h1>{month_label}</h1>
+<div class="eyebrow">Période budgétaire locale</div><h1>{period_label}</h1>
 <div class="kpis">
 <div class="card kpi"><span>Dépenses</span><b class="negative">{euro(expenses)}</b></div>
 <div class="card kpi"><span>Revenus</span><b class="positive">{euro(income)}</b></div>
@@ -321,7 +371,7 @@ table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:10px;
 <div class="progress"><i style="width:{percent:.1f}%"></i></div>
 <p class="{'positive' if remaining >= 0 else 'negative'}">{'Reste' if remaining >= 0 else 'Dépassement'} : {euro(abs(remaining))}</p></div>
 <div class="card"><h2>Revenus détaillés</h2><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Montant</th></tr></thead>
-<tbody>{income_rows or '<tr><td colspan="4">Aucun revenu ce mois-ci.</td></tr>'}</tbody></table></div>
+<tbody>{income_rows or '<tr><td colspan="4">Aucun revenu pour cette période.</td></tr>'}</tbody></table></div>
 <div class="card"><h2>Opérations</h2><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Montant</th></tr></thead>
 <tbody>{operation_rows}</tbody></table></div>
 </main></body></html>"""
@@ -337,6 +387,7 @@ class BudgetApp(tk.Tk):
         self.source_rows: list[dict[str, str]] = []
         self.headers: list[str] = []
         self.current_month = ""
+        self.period_labels: dict[str, str] = {}
         load_error = ""
         try:
             self.learning = load_learning()
@@ -397,9 +448,9 @@ class BudgetApp(tk.Tk):
             combo.grid(row=index, column=1, sticky="w", padx=10)
             self.mapping_vars[key] = (variable, combo)
 
-        self.options_frame = ttk.LabelFrame(main, text="3. Mois et budget", padding=14)
+        self.options_frame = ttk.LabelFrame(main, text="3. Période et budget", padding=14)
         self.options_frame.pack(fill="x")
-        ttk.Label(self.options_frame, text="Mois").grid(row=0, column=0, sticky="w")
+        ttk.Label(self.options_frame, text="Période").grid(row=0, column=0, sticky="w")
         self.month_var = tk.StringVar()
         self.month_combo = ttk.Combobox(
             self.options_frame, textvariable=self.month_var, state="readonly", width=22
@@ -519,17 +570,36 @@ class BudgetApp(tk.Tk):
                 source.get(category_key, "") if category_key else "",
                 self.learning,
             )
-            parsed.append({"date": date, "amount": amount, "label": label, "category": category,
-                           "month": date.strftime("%Y-%m")})
+            parsed.append({
+                "date": date,
+                "amount": amount,
+                "label": label,
+                "category": category,
+            })
 
         if not parsed:
             messagebox.showerror("Aucune ligne valide", "Aucune ligne n’a pu être interprétée. Vérifiez les formats de date et montant.")
             return
+        try:
+            periods = assign_periods(parsed)
+        except ValueError as exc:
+            messagebox.showerror("Revenu d’ancrage introuvable", str(exc))
+            return
+
+        for period in periods:
+            for row in parsed:
+                if row.get("period") == period["key"]:
+                    row["period_start"] = period["start"]
+                    row["period_end"] = period["end"]
+
         self.rows = parsed
-        months = sorted({row["month"] for row in parsed}, reverse=True)
-        self.month_combo["values"] = months
-        self.month_var.set(months[0])
-        self.status.set(f"{len(parsed)} opérations valides sur {len(months)} mois.")
+        self.period_labels = {period["key"]: period["label"] for period in periods}
+        labels = [period["label"] for period in reversed(periods)]
+        self.month_combo["values"] = labels
+        self.month_var.set(labels[0])
+        self.status.set(
+            f"{len(parsed)} opérations valides sur {len(periods)} périodes."
+        )
         self.refresh()
         self.refresh_unknown_operations()
 
@@ -586,13 +656,19 @@ class BudgetApp(tk.Tk):
     def refresh(self) -> None:
         if not self.rows or not self.month_var.get():
             return
-        month = self.month_var.get()
+        period_label = self.month_var.get()
+        period_key = next(
+            (key for key, label in self.period_labels.items() if label == period_label),
+            "",
+        )
+        if not period_key:
+            return
         try:
             budget = float(self.budget_var.get().replace(",", "."))
         except ValueError:
             messagebox.showerror("Budget invalide", "Entrez un nombre pour le budget.")
             return
-        selected = [row for row in self.rows if row["month"] == month]
+        selected = [row for row in self.rows if row.get("period") == period_key]
         income = sum(row["amount"] for row in selected if row["amount"] > 0)
         expenses = sum(-row["amount"] for row in selected if row["amount"] < 0)
         balance = income - expenses
@@ -601,7 +677,7 @@ class BudgetApp(tk.Tk):
             if row["amount"] < 0:
                 categories[row["category"]] += -row["amount"]
         lines = [
-            f"Mois : {datetime.strptime(month, '%Y-%m').strftime('%B %Y')}",
+            f"Période : {period_label}",
             f"Dépenses : {euro(expenses)}",
             f"Revenus : {euro(income)}",
             f"Solde : {euro(balance)}",
@@ -622,7 +698,7 @@ class BudgetApp(tk.Tk):
             for row in income_rows
         )
         if not income_rows:
-            lines.append("  • Aucun revenu ce mois-ci.")
+            lines.append("  • Aucun revenu pour cette période.")
         self.summary.configure(state="normal")
         self.summary.delete("1.0", "end")
         self.summary.insert("1.0", "\n".join(lines))
@@ -640,11 +716,18 @@ class BudgetApp(tk.Tk):
         path = filedialog.asksaveasfilename(
             defaultextension=".html",
             filetypes=[("HTML", "*.html")],
-            initialfile=f"budget-{self.month_var.get()}.html",
+            initialfile=f"budget-{self.month_var.get().replace('/', '-').replace(' → ', '_')}.html",
         )
         if not path:
             return
-        report = build_report(self.rows, self.month_var.get(), budget)
+        period_key = next(
+            (key for key, label in self.period_labels.items() if label == self.month_var.get()),
+            "",
+        )
+        if not period_key:
+            messagebox.showwarning("Période manquante", "Sélectionnez une période.")
+            return
+        report = build_report(self.rows, period_key, budget)
         Path(path).write_text(report, encoding="utf-8")
         self.status.set(f"Rapport exporté : {path}")
         if messagebox.askyesno("Rapport créé", "Ouvrir le rapport dans le navigateur ?"):
