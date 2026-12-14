@@ -96,6 +96,27 @@ def filter_categories(categories: list[str], typed: str) -> list[str]:
     )
 
 
+def normalize_category(category: str) -> str:
+    """Normalise les noms de catégories issus de la banque."""
+    normalized = category.strip()
+    if normalized.casefold() == "carburant":
+        return "Carburants"
+    return normalized
+
+
+def is_supermarket_payment(label: str, amount: float | None) -> bool:
+    """Détecte un paiement magasin, hors virement interne."""
+    if amount is None or amount >= 0:
+        return False
+    lower = label.casefold()
+    if lower.startswith("vir "):
+        return False
+    return bool(re.search(
+        r"auchan|e\.?\s*leclerc|intermarch[eé]",
+        lower,
+    ))
+
+
 def merchant_key(label: str) -> str:
     """Retire les dates, numéros de carte et montants pour isoler le marchand."""
     key = label.casefold()
@@ -266,18 +287,18 @@ def categorize(
         return learning["merchants"][merchant]
 
     lower = label.casefold()
-    supermarket_pattern = r"auchan|e\.?\s*leclerc|intermarche"
-    if re.search(supermarket_pattern, lower) and amount is not None:
+    if is_supermarket_payment(label, amount):
         absolute_amount = abs(amount)
         nearest_integer = round(absolute_amount)
         if abs(absolute_amount - nearest_integer) <= 0.02 + 1e-9:
-            return "Transport"
+            return "Carburants"
+        return "Alimentation"
 
     supplied = supplied.strip()
     if supplied.casefold() in deleted_categories:
         return UNKNOWN_CATEGORY
     if supplied and supplied.casefold() not in {"non catégorisé", "non categorise", "inconnu"}:
-        return supplied
+        return normalize_category(supplied)
 
     rules = (
         ("Logement", r"loyer|rent|immobilier|edf|électricité|gaz|eau|assurance habitation"),
