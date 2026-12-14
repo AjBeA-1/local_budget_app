@@ -30,7 +30,7 @@ UNKNOWN_CATEGORY = "À catégoriser"
 INCOME_ANCHOR_PREFIX = "vir sepa commissariat a l energie"
 LEARNING_FILE = Path(__file__).with_name("learned_categories.json")
 PROJECT_ROOT = Path(__file__).resolve().parent
-DEFAULT_IMPORT_DIRECTORY = Path.home() / "Downloads" / "imports opérations"
+DEFAULT_IMPORT_DIRECTORY = Path.home() / "Downloads" / "imports operations"
 
 
 def parse_amount(value: str) -> float | None:

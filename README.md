@@ -19,7 +19,7 @@ La fenêtre permet de :
 6. renseigner les catégories inconnues, qui seront mémorisées ;
 7. exporter un rapport HTML autonome.
 
-Le dossier par défaut est `Téléchargements/imports opérations`. Tous les fichiers `.csv` présents directement dans ce dossier sont lus ensemble. Le bouton **Choisir un dossier…** permet d’utiliser un autre répertoire. Les sous-dossiers ne sont pas parcourus.
+Le dossier par défaut est `Téléchargements/imports operations`. Tous les fichiers `.csv` présents directement dans ce dossier sont lus ensemble. Le bouton **Choisir un dossier…** permet d’utiliser un autre répertoire. Les sous-dossiers ne sont pas parcourus.
 
 La zone **2. Colonnes** est masquée par défaut. Le bouton **Afficher les colonnes** permet de la replier ou de la déplier lorsque le format CSV nécessite une correction manuelle.
 
