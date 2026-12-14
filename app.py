@@ -85,6 +85,19 @@ def normalize_label(label: str) -> str:
     return normalized
 
 
+def operation_exclusion_key(
+    date: datetime,
+    amount: float,
+    label: str,
+) -> str:
+    """Clé persistante pour exclure une opération précise."""
+    return "|".join((
+        date.date().isoformat(),
+        f"{amount:.2f}",
+        normalize_label(label),
+    ))
+
+
 def filter_categories(categories: list[str], typed: str) -> list[str]:
     """Filtre les catégories sans modifier la saisie utilisateur."""
     prefix = typed.strip().casefold()
@@ -173,7 +186,12 @@ def load_learning() -> dict[str, dict[str, str]]:
     try:
         data = json.loads(LEARNING_FILE.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return {"labels": {}, "merchants": {}}
+        return {
+            "labels": {},
+            "merchants": {},
+            "deleted_categories": [],
+            "excluded_operations": [],
+        }
     except json.JSONDecodeError as exc:
         raise ValueError(
             f"Le fichier d’apprentissage est invalide : {LEARNING_FILE}"
@@ -183,6 +201,9 @@ def load_learning() -> dict[str, dict[str, str]]:
         "labels": data.get("labels", {}),
         "merchants": data.get("merchants", {}),
         "deleted_categories": deleted_categories if isinstance(deleted_categories, list) else [],
+        "excluded_operations": data.get("excluded_operations", [])
+        if isinstance(data.get("excluded_operations", []), list)
+        else [],
     }
 
 
@@ -202,6 +223,9 @@ def remove_category(learning: dict, category: str) -> dict:
         "deleted_categories": sorted(
             set(learning.get("deleted_categories", [])) | {category},
             key=str.casefold,
+        ),
+        "excluded_operations": list(
+            learning.get("excluded_operations", [])
         ),
     }
     updated["labels"] = {
@@ -267,6 +291,7 @@ def categorize(
     supplied: str = "",
     learning: dict[str, dict[str, str]] | None = None,
     amount: float | None = None,
+    date: datetime | None = None,
 ) -> str:
     learning = learning or load_learning()
     deleted_categories = {
@@ -275,6 +300,10 @@ def categorize(
     }
     normalized = normalize_label(label)
     merchant = merchant_key(label)
+    if date is not None and amount is not None:
+        exclusion_key = operation_exclusion_key(date, amount, label)
+        if exclusion_key in learning.get("excluded_operations", []):
+            return UNKNOWN_CATEGORY
 
     # Une correction utilisateur a toujours priorité sur les règles automatiques.
     if normalized in learning["labels"] and learning["labels"][normalized].casefold() not in deleted_categories:
@@ -673,7 +702,7 @@ class BudgetApp(tk.Tk):
         )
         ttk.Button(
             learning_frame,
-            text="Analyser les catégories",
+            text="Analyser les catégorisations",
             command=self.toggle_category_analysis,
         ).grid(row=1, column=0, columnspan=5, sticky="w", pady=(12, 0))
 
@@ -704,6 +733,30 @@ class BudgetApp(tk.Tk):
             command=self.delete_category,
         ).grid(row=0, column=2, sticky="w", padx=(10, 0))
 
+        ttk.Label(
+            self.category_analysis_frame,
+            text="Opération",
+        ).grid(row=1, column=0, sticky="w", pady=(12, 0))
+        self.category_operation_var = tk.StringVar()
+        self.category_operation_combo = ttk.Combobox(
+            self.category_analysis_frame,
+            textvariable=self.category_operation_var,
+            state="readonly",
+            width=48,
+        )
+        self.category_operation_combo.grid(
+            row=1,
+            column=1,
+            sticky="w",
+            padx=10,
+            pady=(12, 0),
+        )
+        ttk.Button(
+            self.category_analysis_frame,
+            text="Exclure l'opération",
+            command=self.exclude_operation,
+        ).grid(row=1, column=2, sticky="w", padx=(10, 0), pady=(12, 0))
+
         self.category_analysis_text = tk.Text(
             self.category_analysis_frame,
             height=8,
@@ -712,7 +765,7 @@ class BudgetApp(tk.Tk):
             font=("TkDefaultFont", 11),
         )
         self.category_analysis_text.grid(
-            row=1,
+            row=2,
             column=0,
             columnspan=3,
             sticky="nsew",
@@ -836,6 +889,7 @@ class BudgetApp(tk.Tk):
                 source.get(category_key, "") if category_key else "",
                 self.learning,
                 amount,
+                date,
             )
             parsed.append({
                 "date": date,
@@ -940,6 +994,21 @@ class BudgetApp(tk.Tk):
             if row["category"] == current
         ]
         operations.sort(key=lambda row: (row["date"], row["label"]), reverse=True)
+        self.category_operation_options = {}
+        operation_choices = []
+        occurrence_counts: dict[str, int] = {}
+        for row in operations:
+            base = self.format_unknown_option(row)
+            occurrence = occurrence_counts.get(base, 0) + 1
+            occurrence_counts[base] = occurrence
+            choice = base if occurrence == 1 else f"{base}  #{occurrence}"
+            operation_choices.append(choice)
+            self.category_operation_options[choice] = row
+        self.category_operation_combo["values"] = operation_choices
+        if operation_choices:
+            self.category_operation_var.set(operation_choices[0])
+        else:
+            self.category_operation_var.set("")
         lines = [
             f'{row["date"].strftime("%d/%m/%Y")}  '
             f'{euro(row["amount"])}  '
@@ -953,6 +1022,56 @@ class BudgetApp(tk.Tk):
             "\n".join(lines) if lines else "Aucune opération pour cette catégorie.",
         )
         self.category_analysis_text.configure(state="disabled")
+
+    def exclude_operation(self) -> None:
+        row = self.category_operation_options.get(
+            self.category_operation_var.get()
+        )
+        if row is None:
+            messagebox.showwarning(
+                "Opération manquante",
+                "Choisissez une opération à exclure.",
+            )
+            return
+        if not messagebox.askyesno(
+            "Exclure l'opération",
+            "Cette opération passera à « À catégoriser » "
+            "et réapparaîtra dans la zone 4.",
+        ):
+            return
+
+        exclusion_key = operation_exclusion_key(
+            row["date"],
+            row["amount"],
+            row["label"],
+        )
+        updated = {
+            "labels": dict(self.learning.get("labels", {})),
+            "merchants": dict(self.learning.get("merchants", {})),
+            "deleted_categories": list(
+                self.learning.get("deleted_categories", [])
+            ),
+            "excluded_operations": sorted(
+                set(self.learning.get("excluded_operations", []))
+                | {exclusion_key}
+            ),
+        }
+        try:
+            save_learning(updated)
+        except OSError as exc:
+            messagebox.showerror(
+                "Sauvegarde impossible",
+                f"Impossible d’enregistrer l’exclusion : {exc}",
+            )
+            return
+
+        self.learning = updated
+        row["category"] = UNKNOWN_CATEGORY
+        self.refresh()
+        self.refresh_unknown_operations()
+        self.refresh_category_choices()
+        self.refresh_category_analysis()
+        self.status.set("Opération exclue de sa catégorie.")
 
     def current_period_key(self) -> str:
         period_label = self.month_var.get()
@@ -1048,6 +1167,9 @@ class BudgetApp(tk.Tk):
         updated = {
             "labels": dict(self.learning["labels"]),
             "merchants": dict(self.learning["merchants"]),
+            "excluded_operations": list(
+                self.learning.get("excluded_operations", [])
+            ),
             "deleted_categories": [
                 deleted
                 for deleted in self.learning.get("deleted_categories", [])
