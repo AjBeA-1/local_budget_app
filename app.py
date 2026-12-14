@@ -575,7 +575,7 @@ class BudgetApp(tk.Tk):
         ttk.Label(learning_frame, text="Opération inconnue").grid(row=0, column=0, sticky="w")
         self.unknown_var = tk.StringVar()
         self.unknown_combo = ttk.Combobox(
-            learning_frame, textvariable=self.unknown_var, state="readonly", width=58
+            learning_frame, textvariable=self.unknown_var, state="readonly", width=78
         )
         self.unknown_combo.grid(row=0, column=1, sticky="w", padx=10)
         ttk.Label(learning_frame, text="Catégorie").grid(row=0, column=2, sticky="w", padx=(12, 0))
@@ -724,17 +724,43 @@ class BudgetApp(tk.Tk):
         self.refresh_unknown_operations()
 
     def refresh_unknown_operations(self) -> None:
-        unknown = sorted({
-            row["label"] for row in self.rows if row["category"] == UNKNOWN_CATEGORY
-        })
-        self.unknown_combo["values"] = unknown
-        if unknown:
-            self.unknown_var.set(unknown[0])
+        unknown = sorted(
+            (
+                row
+                for row in self.rows
+                if row["category"] == UNKNOWN_CATEGORY
+            ),
+            key=lambda row: (row["date"], row["label"], row["amount"]),
+            reverse=True,
+        )
+        self.unknown_options = {
+            self.format_unknown_option(row): row
+            for row in unknown
+        }
+        choices = list(self.unknown_options)
+        self.unknown_combo["values"] = choices
+        if choices:
+            self.unknown_var.set(choices[0])
         else:
             self.unknown_var.set("")
 
+    @staticmethod
+    def format_unknown_option(row: dict) -> str:
+        return (
+            f'{row["date"].strftime("%d/%m/%Y")}  '
+            f'{euro(row["amount"])}  '
+            f'{row["label"]}'
+        )
+
     def learn_category(self) -> None:
-        label = self.unknown_var.get().strip()
+        selected = self.unknown_options.get(self.unknown_var.get())
+        if selected is None:
+            messagebox.showwarning(
+                "Opération manquante",
+                "Choisissez une opération inconnue.",
+            )
+            return
+        label = selected["label"]
         category = self.learn_category_var.get().strip()
         if not label or not category:
             messagebox.showwarning(

@@ -55,4 +55,6 @@ Dans ce format, `Date Opération` est utilisée comme date, la première colonne
 
 Les opérations sans catégorie reconnue apparaissent dans la liste « Opération inconnue ». Choisissez-en une, saisissez une catégorie puis cliquez sur **Apprendre**.
 
+Chaque opération inconnue affiche sa date, son montant et son libellé afin de faciliter son classement.
+
 Les catégories sont enregistrées dans `learned_categories.json`, à côté de `app.py`. Elles restent sur votre appareil et sont réutilisées automatiquement lors des prochains CSV. La correspondance retire les dates, numéros de carte et montants pour reconnaître le même marchand malgré les variations de libellé.
