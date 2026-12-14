@@ -29,7 +29,7 @@ Dans la section **3. Période budget**, choisissez la période à afficher. Chaq
 
 Le résumé affiche la liste des revenus de la période sélectionnée avec leur date, leur libellé et leur montant. Le rapport HTML exporté contient également cette liste dans une section dédiée.
 
-Le bouton **Visualisation HTML** crée automatiquement un fichier dans le dossier courant. Son nom contient les dates de la période et la date de génération. La page est ensuite ouverte dans le navigateur par défaut de macOS.
+Le bouton **Visualisation HTML** crée automatiquement un fichier dans le dossier contenant les CSV. Son nom suit le format `from-25-11-2026_to-14-12-2026_gendate-2026-12-14_13-41-44.html`. La page est ensuite ouverte dans le navigateur par défaut de macOS.
 
 Les périodes ne suivent plus les mois calendaires. Elles commencent à la date d’un revenu dont le libellé commence par `Vir Sepa Commissariat A L'energie`, puis se terminent juste avant le prochain revenu de ce type. La période la plus récente se termine à la dernière opération disponible.
 

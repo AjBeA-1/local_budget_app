@@ -863,6 +863,7 @@ class BudgetApp(tk.Tk):
         self.category_analysis_visible = False
         self.category_management_visible = False
         self.rule_management_visible = False
+        self.import_directory = DEFAULT_IMPORT_DIRECTORY
         load_error = ""
         try:
             self.learning = load_learning()
@@ -1274,6 +1275,7 @@ class BudgetApp(tk.Tk):
         self.load_directory(Path(directory))
 
     def load_directory(self, directory: Path) -> None:
+        self.import_directory = directory.resolve()
         self.headers = []
         self.source_rows = []
         try:
@@ -1982,8 +1984,13 @@ class BudgetApp(tk.Tk):
             self.learning.get("category_hierarchy", {}),
         )
         generated_at = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        period_name = self.month_var.get().replace("/", "-").replace(" → ", "_")
-        path = Path.cwd() / f"{period_name}_{generated_at}.html"
+        period_start, period_end = self.month_var.get().split(" → ", 1)
+        period_name = (
+            f"from-{period_start.replace('/', '-')}"
+            f"_to-{period_end.replace('/', '-')}"
+            f"_gendate-{generated_at}"
+        )
+        path = self.import_directory / f"{period_name}.html"
         try:
             path.write_text(report, encoding="utf-8")
         except OSError as exc:
