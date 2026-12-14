@@ -57,4 +57,6 @@ Les opérations sans catégorie reconnue apparaissent dans la liste « Opératio
 
 Chaque opération inconnue affiche sa date, son montant et son libellé afin de faciliter son classement.
 
+Le champ Catégorie est une liste déroulante éditable : il propose les catégories déjà utilisées ou apprises, mais vous pouvez aussi saisir une nouvelle catégorie. Une nouvelle valeur est ajoutée automatiquement aux choix suivants.
+
 Les catégories sont enregistrées dans `learned_categories.json`, à côté de `app.py`. Elles restent sur votre appareil et sont réutilisées automatiquement lors des prochains CSV. La correspondance retire les dates, numéros de carte et montants pour reconnaître le même marchand malgré les variations de libellé.

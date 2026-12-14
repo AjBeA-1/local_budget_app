@@ -580,9 +580,13 @@ class BudgetApp(tk.Tk):
         self.unknown_combo.grid(row=0, column=1, sticky="w", padx=10)
         ttk.Label(learning_frame, text="Catégorie").grid(row=0, column=2, sticky="w", padx=(12, 0))
         self.learn_category_var = tk.StringVar()
-        ttk.Entry(learning_frame, textvariable=self.learn_category_var, width=22).grid(
-            row=0, column=3, sticky="w", padx=10
+        self.learn_category_combo = ttk.Combobox(
+            learning_frame,
+            textvariable=self.learn_category_var,
+            state="normal",
+            width=22,
         )
+        self.learn_category_combo.grid(row=0, column=3, sticky="w", padx=10)
         ttk.Button(learning_frame, text="Apprendre", command=self.learn_category).grid(
             row=0, column=4, sticky="w"
         )
@@ -722,6 +726,7 @@ class BudgetApp(tk.Tk):
         )
         self.refresh()
         self.refresh_unknown_operations()
+        self.refresh_category_choices()
 
     def refresh_unknown_operations(self) -> None:
         unknown = sorted(
@@ -743,6 +748,19 @@ class BudgetApp(tk.Tk):
             self.unknown_var.set(choices[0])
         else:
             self.unknown_var.set("")
+
+    def refresh_category_choices(self) -> None:
+        categories = {
+            row["category"]
+            for row in self.rows
+            if row["category"] != UNKNOWN_CATEGORY
+        }
+        categories.update(self.learning["merchants"].values())
+        categories.update(self.learning["labels"].values())
+        self.learn_category_combo["values"] = sorted(
+            categories,
+            key=str.casefold,
+        )
 
     @staticmethod
     def format_unknown_option(row: dict) -> str:
@@ -797,6 +815,7 @@ class BudgetApp(tk.Tk):
         self.learn_category_var.set("")
         self.refresh()
         self.refresh_unknown_operations()
+        self.refresh_category_choices()
         self.status.set(f"Catégorie « {category} » enregistrée pour « {label} ».")
 
     def refresh(self) -> None:
