@@ -260,6 +260,7 @@ def pie_chart_html(
     title: str,
     totals: dict[str, float],
     positive: bool = False,
+    show_details: bool = True,
 ) -> str:
     """Construit un camembert CSS autonome."""
     colors = [
@@ -295,7 +296,7 @@ def pie_chart_html(
             '<div class="legend-row">'
             f'<i style="background:{color}"></i>'
             f'<span>{html.escape(name)}</span>'
-            f'<b>{percent:.1f}% · {euro(value)}</b>'
+            f'{f"<b>{percent:.1f}% · {euro(value)}</b>" if show_details else ""}'
             '</div>'
         )
 
@@ -892,6 +893,7 @@ def build_report(
     expense_pie = pie_chart_html(
         "Dépenses par catégorie de rang 1",
         rank_one_totals(categories, hierarchy),
+        show_details=False,
     )
 
     operation_rows = ""
