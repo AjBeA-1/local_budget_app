@@ -884,7 +884,11 @@ def build_report(
         if row["amount"] > 0 and root_category(row["category"], hierarchy) == "Revenus":
             income_categories[row["category"]] += row["amount"]
     category_rows = ""
-    display_categories = category_display_entries(categories, hierarchy)
+    display_categories = [
+        entry
+        for entry in category_display_entries(categories, hierarchy)
+        if root_category(entry[0], hierarchy) != "Revenus"
+    ]
     max_category = max(
         (abs(value) for _, value, _ in display_categories),
         default=1,
