@@ -85,6 +85,17 @@ def normalize_label(label: str) -> str:
     return normalized
 
 
+def filter_categories(categories: list[str], typed: str) -> list[str]:
+    """Filtre les catégories sans modifier la saisie utilisateur."""
+    prefix = typed.strip().casefold()
+    if not prefix:
+        return sorted(categories, key=str.casefold)
+    return sorted(
+        (category for category in categories if prefix in category.casefold()),
+        key=str.casefold,
+    )
+
+
 def merchant_key(label: str) -> str:
     """Retire les dates, numéros de carte et montants pour isoler le marchand."""
     key = label.casefold()
@@ -472,6 +483,7 @@ class BudgetApp(tk.Tk):
         self.headers: list[str] = []
         self.current_month = ""
         self.period_labels: dict[str, str] = {}
+        self.category_choices: list[str] = []
         load_error = ""
         try:
             self.learning = load_learning()
@@ -592,6 +604,14 @@ class BudgetApp(tk.Tk):
             textvariable=self.learn_category_var,
             state="normal",
             width=22,
+        )
+        self.learn_category_combo.bind(
+            "<KeyRelease>",
+            self.on_category_typed,
+        )
+        self.learn_category_combo.bind(
+            "<<ComboboxSelected>>",
+            lambda _event: self.refresh_category_choices(),
         )
         self.learn_category_combo.grid(row=0, column=3, sticky="w", padx=10)
         ttk.Button(learning_frame, text="Apprendre", command=self.learn_category).grid(
@@ -765,10 +785,28 @@ class BudgetApp(tk.Tk):
         }
         categories.update(self.learning["merchants"].values())
         categories.update(self.learning["labels"].values())
-        self.learn_category_combo["values"] = sorted(
+        self.category_choices = sorted(
             categories,
             key=str.casefold,
         )
+        self.learn_category_combo["values"] = self.category_choices
+
+    def on_category_typed(self, event: tk.Event) -> None:
+        if event.keysym in {
+            "Alt_L", "Alt_R", "Control_L", "Control_R",
+            "Shift_L", "Shift_R", "Caps_Lock", "Escape",
+            "Left", "Right", "Up", "Down", "Home", "End",
+        }:
+            return
+
+        typed = self.learn_category_var.get()
+        choices = filter_categories(
+            self.category_choices,
+            typed,
+        )
+        self.learn_category_combo["values"] = choices
+        if choices:
+            self.learn_category_combo.event_generate("<Down>")
 
     @staticmethod
     def format_unknown_option(row: dict) -> str:
