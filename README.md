@@ -14,7 +14,7 @@ La fenêtre permet de :
 1. sélectionner un dossier contenant les CSV — l’analyse démarre automatiquement ;
 2. utiliser **Analyser** uniquement pour relancer l’analyse après une correction des colonnes ;
 3. afficher la zone **Colonnes** seulement si une correspondance doit être corrigée ;
-4. sélectionner une période et saisir un budget ;
+4. sélectionner une période ;
 5. consulter les revenus détaillés avec leur date et leur montant ;
 6. renseigner les catégories inconnues, qui seront mémorisées ;
 7. exporter un rapport HTML autonome.

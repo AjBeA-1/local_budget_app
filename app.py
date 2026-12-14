@@ -412,7 +412,7 @@ def euro(value: float) -> str:
     return f"{sign}{absolute} €"
 
 
-def build_report(rows: list[dict], period_key: str, budget: float) -> str:
+def build_report(rows: list[dict], period_key: str) -> str:
     """Construit un rapport HTML autonome."""
     month_rows = [row for row in rows if row.get("period") == period_key]
     expenses = sum(-row["amount"] for row in month_rows if row["amount"] < 0)
@@ -459,8 +459,6 @@ def build_report(rows: list[dict], period_key: str, budget: float) -> str:
             "</tr>"
         )
 
-    remaining = budget - expenses
-    percent = min(expenses / budget * 100, 100) if budget else 0
     period = next(
         (row for row in rows if row.get("period") == period_key),
         None,
@@ -497,9 +495,6 @@ table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:10px;
 <div class="card kpi"><span>Solde</span><b class="{'positive' if balance >= 0 else 'negative'}">{euro(balance)}</b></div>
 </div>
 <div class="card"><h2>Dépenses par catégorie</h2>{category_rows or "<p>Aucune dépense.</p>"}</div>
-<div class="card"><h2>Budget</h2><b>{euro(expenses)} sur {euro(budget)}</b>
-<div class="progress"><i style="width:{percent:.1f}%"></i></div>
-<p class="{'positive' if remaining >= 0 else 'negative'}">{'Reste' if remaining >= 0 else 'Dépassement'} : {euro(abs(remaining))}</p></div>
 <div class="card"><h2>Revenus détaillés</h2><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Montant</th></tr></thead>
 <tbody>{income_rows or '<tr><td colspan="4">Aucun revenu pour cette période.</td></tr>'}</tbody></table></div>
 <div class="card"><h2>Opérations</h2><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Montant</th></tr></thead>
@@ -511,7 +506,7 @@ class BudgetApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Budget local — CSV vers HTML")
-        self.geometry("980x720")
+        self.geometry("1225x792")
         self.minsize(780, 600)
         self.rows: list[dict] = []
         self.source_rows: list[dict[str, str]] = []
@@ -606,21 +601,14 @@ class BudgetApp(tk.Tk):
         )
         self.month_combo.bind("<<ComboboxSelected>>", lambda _event: self.refresh())
         self.month_combo.grid(row=0, column=1, sticky="w", padx=10)
-        ttk.Label(self.options_frame, text="Budget (€)").grid(
-            row=0, column=2, sticky="w", padx=(20, 0)
-        )
-        self.budget_var = tk.StringVar(value="2000")
-        ttk.Entry(self.options_frame, textvariable=self.budget_var, width=12).grid(
-            row=0, column=3, sticky="w", padx=10
-        )
         ttk.Button(self.options_frame, text="Actualiser", command=self.refresh).grid(
-            row=0, column=4, padx=(20, 0)
+            row=0, column=2, padx=(20, 0)
         )
         ttk.Button(
             self.options_frame,
             text="Exporter le rapport HTML…",
             command=self.export,
-        ).grid(row=0, column=5, padx=(10, 0))
+        ).grid(row=0, column=3, padx=(10, 0))
 
         self.status = tk.StringVar(value="Chargement du dossier CSV par défaut…")
         ttk.Label(main, textvariable=self.status).pack(anchor="w", pady=(14, 8))
@@ -1071,11 +1059,6 @@ class BudgetApp(tk.Tk):
         )
         if not period_key:
             return
-        try:
-            budget = float(self.budget_var.get().replace(",", "."))
-        except ValueError:
-            messagebox.showerror("Budget invalide", "Entrez un nombre pour le budget.")
-            return
         selected = [row for row in self.rows if row.get("period") == period_key]
         income = sum(row["amount"] for row in selected if row["amount"] > 0)
         expenses = sum(-row["amount"] for row in selected if row["amount"] < 0)
@@ -1089,8 +1072,6 @@ class BudgetApp(tk.Tk):
             f"Dépenses : {euro(expenses)}",
             f"Revenus : {euro(income)}",
             f"Solde : {euro(balance)}",
-            f"Budget : {euro(budget)}",
-            f"Reste : {euro(budget - expenses)}",
             "",
             "Dépenses par catégorie :",
         ]
@@ -1117,11 +1098,6 @@ class BudgetApp(tk.Tk):
         if not self.rows:
             messagebox.showwarning("Aucune donnée", "Analysez d’abord un CSV.")
             return
-        try:
-            budget = float(self.budget_var.get().replace(",", "."))
-        except ValueError:
-            messagebox.showerror("Budget invalide", "Entrez un nombre pour le budget.")
-            return
         path = filedialog.asksaveasfilename(
             defaultextension=".html",
             filetypes=[("HTML", "*.html")],
@@ -1136,7 +1112,7 @@ class BudgetApp(tk.Tk):
         if not period_key:
             messagebox.showwarning("Période manquante", "Sélectionnez une période.")
             return
-        report = build_report(self.rows, period_key, budget)
+        report = build_report(self.rows, period_key)
         Path(path).write_text(report, encoding="utf-8")
         self.status.set(f"Rapport exporté : {path}")
         if messagebox.askyesno("Rapport créé", "Ouvrir le rapport dans le navigateur ?"):
