@@ -12,10 +12,13 @@ python3 app.py
 La fenêtre permet de :
 
 1. choisir un CSV ;
-2. associer les colonnes Date, Montant, Libellé et éventuellement Catégorie ;
-3. sélectionner un mois et saisir un budget ;
-4. renseigner les catégories inconnues, qui seront mémorisées ;
-5. exporter un rapport HTML autonome.
+2. cliquer sur **Analyser** ;
+3. afficher la zone **Colonnes** seulement si une correspondance doit être corrigée ;
+4. sélectionner un mois et saisir un budget ;
+5. renseigner les catégories inconnues, qui seront mémorisées ;
+6. exporter un rapport HTML autonome.
+
+La zone **2. Colonnes** est masquée par défaut. Le bouton **Afficher les colonnes** permet de la replier ou de la déplier lorsque le format CSV nécessite une correction manuelle.
 
 La lecture du CSV et la génération du rapport sont entièrement locales. Aucun serveur ni service externe n’est nécessaire.
 

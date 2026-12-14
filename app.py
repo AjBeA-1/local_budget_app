@@ -296,11 +296,18 @@ class BudgetApp(tk.Tk):
         button_row = ttk.Frame(controls)
         button_row.pack(fill="x")
         ttk.Button(button_row, text="Choisir un CSV…", command=self.choose_file).pack(side="left")
+        ttk.Button(button_row, text="Analyser", command=self.analyze).pack(side="left", padx=(10, 0))
+        self.mapping_toggle_button = ttk.Button(
+            button_row,
+            text="Afficher les colonnes",
+            command=self.toggle_mapping,
+        )
+        self.mapping_toggle_button.pack(side="left", padx=(10, 0))
         self.file_label = ttk.Label(button_row, text="Aucun fichier")
         self.file_label.pack(side="left", padx=12)
 
-        mapping = ttk.LabelFrame(main, text="2. Colonnes", padding=14)
-        mapping.pack(fill="x", pady=14)
+        self.mapping_frame = ttk.LabelFrame(main, text="2. Colonnes", padding=14)
+        self.mapping_visible = False
         self.mapping_vars = {}
         fields = (
             ("date", "Date"),
@@ -309,24 +316,35 @@ class BudgetApp(tk.Tk):
             ("category", "Catégorie (facultatif)"),
         )
         for index, (key, label) in enumerate(fields):
-            ttk.Label(mapping, text=label).grid(row=index, column=0, sticky="w", pady=4)
+            ttk.Label(self.mapping_frame, text=label).grid(row=index, column=0, sticky="w", pady=4)
             variable = tk.StringVar()
-            combo = ttk.Combobox(mapping, textvariable=variable, state="readonly", width=34)
+            combo = ttk.Combobox(self.mapping_frame, textvariable=variable, state="readonly", width=34)
             combo.grid(row=index, column=1, sticky="w", padx=10)
             self.mapping_vars[key] = (variable, combo)
-        ttk.Button(mapping, text="Analyser", command=self.analyze).grid(row=4, column=0, columnspan=2, sticky="w", pady=(12, 0))
 
-        options = ttk.LabelFrame(main, text="3. Mois et budget", padding=14)
-        options.pack(fill="x")
-        ttk.Label(options, text="Mois").grid(row=0, column=0, sticky="w")
+        self.options_frame = ttk.LabelFrame(main, text="3. Mois et budget", padding=14)
+        self.options_frame.pack(fill="x")
+        ttk.Label(self.options_frame, text="Mois").grid(row=0, column=0, sticky="w")
         self.month_var = tk.StringVar()
-        self.month_combo = ttk.Combobox(options, textvariable=self.month_var, state="readonly", width=22)
+        self.month_combo = ttk.Combobox(
+            self.options_frame, textvariable=self.month_var, state="readonly", width=22
+        )
         self.month_combo.grid(row=0, column=1, sticky="w", padx=10)
-        ttk.Label(options, text="Budget (€)").grid(row=0, column=2, sticky="w", padx=(20, 0))
+        ttk.Label(self.options_frame, text="Budget (€)").grid(
+            row=0, column=2, sticky="w", padx=(20, 0)
+        )
         self.budget_var = tk.StringVar(value="2000")
-        ttk.Entry(options, textvariable=self.budget_var, width=12).grid(row=0, column=3, sticky="w", padx=10)
-        ttk.Button(options, text="Actualiser", command=self.refresh).grid(row=0, column=4, padx=(20, 0))
-        ttk.Button(options, text="Exporter le rapport HTML…", command=self.export).grid(row=0, column=5, padx=(10, 0))
+        ttk.Entry(self.options_frame, textvariable=self.budget_var, width=12).grid(
+            row=0, column=3, sticky="w", padx=10
+        )
+        ttk.Button(self.options_frame, text="Actualiser", command=self.refresh).grid(
+            row=0, column=4, padx=(20, 0)
+        )
+        ttk.Button(
+            self.options_frame,
+            text="Exporter le rapport HTML…",
+            command=self.export,
+        ).grid(row=0, column=5, padx=(10, 0))
 
         self.status = tk.StringVar(value="Sélectionnez un fichier CSV.")
         ttk.Label(main, textvariable=self.status).pack(anchor="w", pady=(14, 8))
@@ -353,6 +371,16 @@ class BudgetApp(tk.Tk):
         self.summary = tk.Text(output, height=14, wrap="word", state="disabled", font=("TkDefaultFont", 11))
         self.summary.pack(fill="both", expand=True)
 
+    def toggle_mapping(self) -> None:
+        if self.mapping_visible:
+            self.mapping_frame.pack_forget()
+            self.mapping_toggle_button.configure(text="Afficher les colonnes")
+            self.mapping_visible = False
+        else:
+            self.mapping_frame.pack(before=self.options_frame, fill="x", pady=14)
+            self.mapping_toggle_button.configure(text="Masquer les colonnes")
+            self.mapping_visible = True
+
     def choose_file(self) -> None:
         path = filedialog.askopenfilename(filetypes=[("CSV", "*.csv"), ("Tous les fichiers", "*.*")])
         if not path:
@@ -373,7 +401,7 @@ class BudgetApp(tk.Tk):
         )))
         self.mapping_vars["category"][0].set(detect_column(self.headers, ("catég", "categ", "category")))
         self.file_label.config(text=f"{Path(path).name} · {len(self.source_rows)} lignes")
-        self.status.set("Colonnes chargées. Vérifiez la correspondance puis cliquez sur Analyser.")
+        self.status.set("Colonnes détectées. Cliquez sur Analyser ; affichez les colonnes si nécessaire.")
 
     def analyze(self) -> None:
         if not self.source_rows:
