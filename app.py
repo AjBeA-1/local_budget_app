@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Application locale pour analyser des opérations bancaires CSV."""
+
+from __future__ import annotations
+
+import csv
+import html
+import re
+import tkinter as tk
+import webbrowser
+from collections import defaultdict
+from datetime import datetime
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+
+DATE_FORMATS = (
+    "%Y-%m-%d",
+    "%Y/%m/%d",
+    "%d/%m/%Y",
+    "%d-%m-%Y",
+    "%d.%m.%Y",
+    "%d/%m/%y",
+)
+
+
+def parse_amount(value: str) -> float | None:
+    """Convertit un montant français ou international en nombre."""
+    text = value.strip().replace("\u00a0", "").replace(" ", "")
+    text = text.replace("€", "").replace("$", "")
+    negative_parentheses = text.startswith("(") and text.endswith(")")
+    text = text.replace("(", "").replace(")", "")
+    if not text:
+        return None
+
+    if "," in text and "." in text:
+        if text.rfind(",") > text.rfind("."):
+            text = text.replace(".", "").replace(",", ".")
+        else:
+            text = text.replace(",", "")
+    elif "," in text:
+        text = text.replace(".", "").replace(",", ".")
+
+    try:
+        amount = float(text)
+    except ValueError:
+        return None
+    return -abs(amount) if negative_parentheses else amount
+
+
+def parse_date(value: str) -> datetime | None:
+    """Analyse une date avec les formats courants."""
+    text = value.strip()
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            pass
+    return None
+
+
+def detect_column(headers: list[str], patterns: tuple[str, ...]) -> str:
+    """Choisit une colonne probable à partir de son titre."""
+    normalized = [(header, header.casefold()) for header in headers]
+    for pattern in patterns:
+        for header, lower in normalized:
+            if pattern in lower:
+                return header
+    return ""
+
+
+def categorize(label: str, supplied: str = "") -> str:
+    if supplied:
+        return supplied
+    lower = label.casefold()
+    rules = (
+        ("Logement", r"loyer|rent|immobilier|edf|électricité|gaz|eau|assurance habitation"),
+        ("Alimentation", r"carrefour|leclerc|auchan|intermarche|super|marché|boulanger|restaurant|uber eats"),
+        ("Transport", r"sncf|ratp|uber|bolt|essence|total|shell|station|parking|péage"),
+        ("Santé", r"pharmacie|médecin|docteur|hopital|hôpital|dentiste|mutuelle"),
+        ("Loisirs", r"cinéma|netflix|spotify|steam|concert|musee|musée|voyage"),
+        ("Achats", r"amazon|fnac|ikea|zara|h&m|decathlon|boutique"),
+        ("Abonnements", r"orange|sfr|bouygues|free|internet|mobile"),
+        ("Banque", r"frais|commission|agios"),
+    )
+    for name, pattern in rules:
+        if re.search(pattern, lower):
+            return name
+    return "Autres"
+
+
+def read_csv(path: Path, encoding: str = "utf-8-sig") -> tuple[list[str], list[dict[str, str]]]:
+    """Lit un CSV avec détection automatique du séparateur."""
+    with path.open("r", encoding=encoding, newline="") as stream:
+        sample = stream.read(8192)
+        stream.seek(0)
+        try:
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+        except csv.Error:
+            dialect = csv.excel
+        reader = csv.DictReader(stream, dialect=dialect)
+        if not reader.fieldnames:
+            raise ValueError("Impossible de trouver les en-têtes du CSV.")
+        headers = [header.strip() for header in reader.fieldnames]
+        rows = []
+        for row in reader:
+            rows.append({key.strip(): (value or "").strip() for key, value in row.items()})
+        return headers, rows
+
+
+def euro(value: float) -> str:
+    sign = "-" if value < 0 else ""
+    absolute = f"{abs(value):,.2f}".replace(",", " ").replace(".", ",")
+    return f"{sign}{absolute} €"
+
+
+def build_report(rows: list[dict], month: str, budget: float) -> str:
+    """Construit un rapport HTML autonome."""
+    month_rows = [row for row in rows if row["month"] == month]
+    expenses = sum(-row["amount"] for row in month_rows if row["amount"] < 0)
+    income = sum(row["amount"] for row in month_rows if row["amount"] > 0)
+    balance = income - expenses
+    categories = defaultdict(float)
+    for row in month_rows:
+        if row["amount"] < 0:
+            categories[row["category"]] += -row["amount"]
+
+    category_rows = ""
+    max_category = max(categories.values(), default=1)
+    for name, value in sorted(categories.items(), key=lambda item: item[1], reverse=True):
+        width = value / max_category * 100
+        category_rows += (
+            f'<div class="bar-row"><span>{html.escape(name)}</span>'
+            f'<div class="track"><i style="width:{width:.1f}%"></i></div>'
+            f'<b>{euro(value)}</b></div>'
+        )
+
+    operation_rows = ""
+    for row in sorted(month_rows, key=lambda item: item["date"], reverse=True):
+        operation_rows += (
+            "<tr>"
+            f'<td>{row["date"].strftime("%d/%m/%Y")}</td>'
+            f'<td>{html.escape(row["label"])}</td>'
+            f'<td>{html.escape(row["category"])}</td>'
+            f'<td class="{"negative" if row["amount"] < 0 else "positive"}">{euro(row["amount"])}</td>'
+            "</tr>"
+        )
+
+    remaining = budget - expenses
+    percent = min(expenses / budget * 100, 100) if budget else 0
+    month_label = datetime.strptime(month, "%Y-%m").strftime("%B %Y")
+
+    return f"""<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Budget — {month_label}</title>
+<style>
+body{{margin:0;background:#eff4f1;color:#16231d;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}}
+main{{max-width:1080px;margin:auto;padding:32px 20px}}
+h1{{font-size:42px;margin:5px 0 28px}}h2{{margin-top:0}}
+.eyebrow{{color:#1f7a54;text-transform:uppercase;letter-spacing:.12em;font-weight:bold;font-size:12px}}
+.kpis{{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}}
+.card{{background:white;border:1px solid #d9e2dc;border-radius:18px;padding:20px;margin-bottom:14px}}
+.kpi span{{color:#627068;font-size:12px;text-transform:uppercase}}.kpi b{{display:block;font-size:30px;margin-top:5px}}
+.positive{{color:#1f7a54}}.negative{{color:#c44d50}}
+.bar-row{{display:grid;grid-template-columns:120px 1fr 90px;gap:10px;align-items:center;margin:12px 0}}
+.track{{height:14px;background:#edf1ef;border-radius:99px;overflow:hidden}}.track i{{display:block;height:100%;background:#c44d50;border-radius:99px}}
+.progress{{height:10px;background:#edf1ef;border-radius:99px;overflow:hidden}}.progress i{{display:block;height:100%;background:#1f7a54}}
+table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:10px;border-bottom:1px solid #d9e2dc}}th{{color:#627068;font-size:12px;text-transform:uppercase}}td:last-child{{text-align:right}}
+@media(max-width:700px){{.kpis{{grid-template-columns:1fr}}.bar-row{{grid-template-columns:90px 1fr 80px}}h1{{font-size:32px}}}}
+</style></head><body><main>
+<div class="eyebrow">Rapport mensuel local</div><h1>{month_label}</h1>
+<div class="kpis">
+<div class="card kpi"><span>Dépenses</span><b class="negative">{euro(expenses)}</b></div>
+<div class="card kpi"><span>Revenus</span><b class="positive">{euro(income)}</b></div>
+<div class="card kpi"><span>Solde</span><b class="{'positive' if balance >= 0 else 'negative'}">{euro(balance)}</b></div>
+</div>
+<div class="card"><h2>Dépenses par catégorie</h2>{category_rows or "<p>Aucune dépense.</p>"}</div>
+<div class="card"><h2>Budget</h2><b>{euro(expenses)} sur {euro(budget)}</b>
+<div class="progress"><i style="width:{percent:.1f}%"></i></div>
+<p class="{'positive' if remaining >= 0 else 'negative'}">{'Reste' if remaining >= 0 else 'Dépassement'} : {euro(abs(remaining))}</p></div>
+<div class="card"><h2>Opérations</h2><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Montant</th></tr></thead>
+<tbody>{operation_rows}</tbody></table></div>
+</main></body></html>"""
+
+
+class BudgetApp(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title("Budget local — CSV vers HTML")
+        self.geometry("980x720")
+        self.minsize(780, 600)
+        self.rows: list[dict] = []
+        self.source_rows: list[dict[str, str]] = []
+        self.headers: list[str] = []
+        self.current_month = ""
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        style = ttk.Style(self)
+        style.configure("Title.TLabel", font=("TkDefaultFont", 22, "bold"))
+        style.configure("Heading.TLabel", font=("TkDefaultFont", 12, "bold"))
+
+        main = ttk.Frame(self, padding=24)
+        main.pack(fill="both", expand=True)
+        ttk.Label(main, text="Budget mensuel local", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(main, text="Importez un CSV, choisissez les colonnes, puis exportez un rapport HTML hors ligne.").pack(anchor="w", pady=(4, 18))
+
+        controls = ttk.LabelFrame(main, text="1. Fichier CSV", padding=14)
+        controls.pack(fill="x")
+        button_row = ttk.Frame(controls)
+        button_row.pack(fill="x")
+        ttk.Button(button_row, text="Choisir un CSV…", command=self.choose_file).pack(side="left")
+        self.file_label = ttk.Label(button_row, text="Aucun fichier")
+        self.file_label.pack(side="left", padx=12)
+
+        mapping = ttk.LabelFrame(main, text="2. Colonnes", padding=14)
+        mapping.pack(fill="x", pady=14)
+        self.mapping_vars = {}
+        fields = (
+            ("date", "Date"),
+            ("amount", "Montant"),
+            ("label", "Libellé"),
+            ("category", "Catégorie (facultatif)"),
+        )
+        for index, (key, label) in enumerate(fields):
+            ttk.Label(mapping, text=label).grid(row=index, column=0, sticky="w", pady=4)
+            variable = tk.StringVar()
+            combo = ttk.Combobox(mapping, textvariable=variable, state="readonly", width=34)
+            combo.grid(row=index, column=1, sticky="w", padx=10)
+            self.mapping_vars[key] = (variable, combo)
+        ttk.Button(mapping, text="Analyser", command=self.analyze).grid(row=4, column=0, columnspan=2, sticky="w", pady=(12, 0))
+
+        options = ttk.LabelFrame(main, text="3. Mois et budget", padding=14)
+        options.pack(fill="x")
+        ttk.Label(options, text="Mois").grid(row=0, column=0, sticky="w")
+        self.month_var = tk.StringVar()
+        self.month_combo = ttk.Combobox(options, textvariable=self.month_var, state="readonly", width=22)
+        self.month_combo.grid(row=0, column=1, sticky="w", padx=10)
+        ttk.Label(options, text="Budget (€)").grid(row=0, column=2, sticky="w", padx=(20, 0))
+        self.budget_var = tk.StringVar(value="2000")
+        ttk.Entry(options, textvariable=self.budget_var, width=12).grid(row=0, column=3, sticky="w", padx=10)
+        ttk.Button(options, text="Actualiser", command=self.refresh).grid(row=0, column=4, padx=(20, 0))
+        ttk.Button(options, text="Exporter le rapport HTML…", command=self.export).grid(row=0, column=5, padx=(10, 0))
+
+        self.status = tk.StringVar(value="Sélectionnez un fichier CSV.")
+        ttk.Label(main, textvariable=self.status).pack(anchor="w", pady=(14, 8))
+
+        output = ttk.LabelFrame(main, text="Résumé", padding=14)
+        output.pack(fill="both", expand=True)
+        self.summary = tk.Text(output, height=14, wrap="word", state="disabled", font=("TkDefaultFont", 11))
+        self.summary.pack(fill="both", expand=True)
+
+    def choose_file(self) -> None:
+        path = filedialog.askopenfilename(filetypes=[("CSV", "*.csv"), ("Tous les fichiers", "*.*")])
+        if not path:
+            return
+        try:
+            self.headers, self.source_rows = read_csv(Path(path))
+        except Exception as exc:
+            messagebox.showerror("Lecture impossible", str(exc))
+            return
+
+        choices = [""] + self.headers
+        for key, (_, combo) in self.mapping_vars.items():
+            combo["values"] = choices
+        self.mapping_vars["date"][0].set(detect_column(self.headers, ("date", "opération", "value")))
+        self.mapping_vars["amount"][0].set(detect_column(self.headers, ("montant", "amount", "somme", "valeur")))
+        self.mapping_vars["label"][0].set(detect_column(self.headers, ("libellé", "libelle", "label", "description", "tiers")))
+        self.mapping_vars["category"][0].set(detect_column(self.headers, ("catég", "categ", "category")))
+        self.file_label.config(text=f"{Path(path).name} · {len(self.source_rows)} lignes")
+        self.status.set("Colonnes chargées. Vérifiez la correspondance puis cliquez sur Analyser.")
+
+    def analyze(self) -> None:
+        if not self.source_rows:
+            messagebox.showwarning("CSV manquant", "Choisissez d’abord un fichier CSV.")
+            return
+        date_key = self.mapping_vars["date"][0].get()
+        amount_key = self.mapping_vars["amount"][0].get()
+        label_key = self.mapping_vars["label"][0].get()
+        category_key = self.mapping_vars["category"][0].get()
+        if not date_key or not amount_key:
+            messagebox.showwarning("Colonnes manquantes", "Sélectionnez au moins les colonnes Date et Montant.")
+            return
+
+        parsed = []
+        for index, source in enumerate(self.source_rows, start=1):
+            date = parse_date(source.get(date_key, ""))
+            amount = parse_amount(source.get(amount_key, ""))
+            if date is None or amount is None:
+                continue
+            label = source.get(label_key, "") if label_key else f"Opération {index}"
+            category = categorize(label, source.get(category_key, "") if category_key else "")
+            parsed.append({"date": date, "amount": amount, "label": label, "category": category,
+                           "month": date.strftime("%Y-%m")})
+
+        if not parsed:
+            messagebox.showerror("Aucune ligne valide", "Aucune ligne n’a pu être interprétée. Vérifiez les formats de date et montant.")
+            return
+        self.rows = parsed
+        months = sorted({row["month"] for row in parsed}, reverse=True)
+        self.month_combo["values"] = months
+        self.month_var.set(months[0])
+        self.status.set(f"{len(parsed)} opérations valides sur {len(months)} mois.")
+        self.refresh()
+
+    def refresh(self) -> None:
+        if not self.rows or not self.month_var.get():
+            return
+        month = self.month_var.get()
+        try:
+            budget = float(self.budget_var.get().replace(",", "."))
+        except ValueError:
+            messagebox.showerror("Budget invalide", "Entrez un nombre pour le budget.")
+            return
+        selected = [row for row in self.rows if row["month"] == month]
+        income = sum(row["amount"] for row in selected if row["amount"] > 0)
+        expenses = sum(-row["amount"] for row in selected if row["amount"] < 0)
+        balance = income - expenses
+        categories = defaultdict(float)
+        for row in selected:
+            if row["amount"] < 0:
+                categories[row["category"]] += -row["amount"]
+        lines = [
+            f"Mois : {datetime.strptime(month, '%Y-%m').strftime('%B %Y')}",
+            f"Dépenses : {euro(expenses)}",
+            f"Revenus : {euro(income)}",
+            f"Solde : {euro(balance)}",
+            f"Budget : {euro(budget)}",
+            f"Reste : {euro(budget - expenses)}",
+            "",
+            "Dépenses par catégorie :",
+        ]
+        lines.extend(f"  • {name} : {euro(value)}" for name, value in sorted(categories.items(), key=lambda item: item[1], reverse=True))
+        self.summary.configure(state="normal")
+        self.summary.delete("1.0", "end")
+        self.summary.insert("1.0", "\n".join(lines))
+        self.summary.configure(state="disabled")
+
+    def export(self) -> None:
+        if not self.rows:
+            messagebox.showwarning("Aucune donnée", "Analysez d’abord un CSV.")
+            return
+        try:
+            budget = float(self.budget_var.get().replace(",", "."))
+        except ValueError:
+            messagebox.showerror("Budget invalide", "Entrez un nombre pour le budget.")
+            return
+        path = filedialog.asksaveasfilename(
+            defaultextension=".html",
+            filetypes=[("HTML", "*.html")],
+            initialfile=f"budget-{self.month_var.get()}.html",
+        )
+        if not path:
+            return
+        report = build_report(self.rows, self.month_var.get(), budget)
+        Path(path).write_text(report, encoding="utf-8")
+        self.status.set(f"Rapport exporté : {path}")
+        if messagebox.askyesno("Rapport créé", "Ouvrir le rapport dans le navigateur ?"):
+            webbrowser.open(Path(path).resolve().as_uri())
+
+
+def main() -> None:
+    BudgetApp().mainloop()
+
+
+if __name__ == "__main__":
+    main()
