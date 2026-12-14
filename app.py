@@ -261,6 +261,7 @@ def pie_chart_html(
     totals: dict[str, float],
     positive: bool = False,
     show_details: bool = True,
+    interactive: bool = False,
 ) -> str:
     """Construit un camembert CSS autonome."""
     colors = [
@@ -279,6 +280,11 @@ def pie_chart_html(
             '<p>Aucune donnée.</p></div>'
         )
 
+    chart_id = "expense-pie" if interactive else "income-pie"
+    data_json = json.dumps(
+        [{"name": name, "value": value} for name, value in entries],
+        ensure_ascii=False,
+    )
     cursor = 0.0
     stops = []
     legend = []
@@ -292,8 +298,15 @@ def pie_chart_html(
         cursor += value / total * 100
         stops.append(f"{color} {start:.2f}% {cursor:.2f}%")
         percent = value / total * 100
+        checkbox = (
+            f'<input type="checkbox" checked '
+            f'data-pie="{chart_id}" data-name="{html.escape(name, quote=True)}">'
+            if interactive
+            else ""
+        )
         legend.append(
             '<div class="legend-row">'
+            f'{checkbox}'
             f'<i style="background:{color}"></i>'
             f'<span>{html.escape(name)}</span>'
             f'{f"<b>{percent:.1f}% · {euro(value)}</b>" if show_details else ""}'
@@ -301,9 +314,12 @@ def pie_chart_html(
         )
 
     return (
-        f'<div class="chart-card"><h2>{html.escape(title)}</h2>'
+        f'<div class="chart-card" data-pie-card="{chart_id}">'
+        f'<h2>{html.escape(title)}</h2>'
         '<div class="pie-layout">'
-        f'<div class="pie" style="background:conic-gradient({",".join(stops)})"></div>'
+        f'<div class="pie" data-pie="{chart_id}" '
+        f'data-values="{html.escape(data_json, quote=True)}" '
+        f'style="background:conic-gradient({",".join(stops)})"></div>'
         f'<div class="legend">{"".join(legend)}</div>'
         '</div></div>'
     )
@@ -894,6 +910,7 @@ def build_report(
         "Dépenses par catégorie de rang 1",
         rank_one_totals(categories, hierarchy),
         show_details=False,
+        interactive=True,
     )
 
     operation_rows = ""
@@ -948,6 +965,7 @@ h1{{font-size:42px;margin:5px 0 28px}}h2{{margin-top:0}}
 .pie-layout{{display:flex;align-items:center;gap:20px;min-height:220px}}
 .pie{{width:180px;height:180px;border-radius:50%;flex:none}}
 .legend{{flex:1}}.legend-row{{display:grid;grid-template-columns:14px 1fr auto;gap:8px;align-items:center;margin:9px 0}}
+.legend-row input{{margin:0}}.legend-row input:checked{{accent-color:#c44d50}}
 .legend-row i{{width:12px;height:12px;border-radius:3px}}.legend-row b{{font-size:13px}}
 .kpi span{{color:#627068;font-size:12px;text-transform:uppercase}}.kpi b{{display:block;font-size:30px;margin-top:5px}}
 .positive{{color:#1f7a54}}.negative{{color:#c44d50}}
@@ -957,7 +975,37 @@ h1{{font-size:42px;margin:5px 0 28px}}h2{{margin-top:0}}
 .progress{{height:10px;background:#edf1ef;border-radius:99px;overflow:hidden}}.progress i{{display:block;height:100%;background:#1f7a54}}
 table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:10px;border-bottom:1px solid #d9e2dc}}th{{color:#627068;font-size:12px;text-transform:uppercase}}td:last-child{{text-align:right}}
 @media(max-width:700px){{.kpis{{grid-template-columns:1fr}}.chart-grid{{grid-template-columns:1fr}}.pie-layout{{flex-direction:column}}.bar-row{{grid-template-columns:90px 1fr 80px}}h1{{font-size:32px}}}}
-</style></head><body><main>
+</style>
+<script>
+function updateExpensePie(pie) {{
+  const data = JSON.parse(pie.dataset.values);
+  const card = pie.closest("[data-pie-card]");
+  const active = data.filter(item =>
+    card.querySelector(`input[data-name="${{CSS.escape(item.name)}}"]`)?.checked
+  );
+  const total = active.reduce((sum,item) => sum + item.value,0);
+  const colors = ["#c44d50","#4f78b5","#cf8b24","#8067b7","#2a9d8f","#e76f51","#6c757d"];
+  let cursor = 0;
+  const stops = [];
+  active.forEach((item,index) => {{
+    const next = cursor + item.value / total * 100;
+    stops.push(`${{colors[index % colors.length]}} ${{cursor.toFixed(2)}}% ${{next.toFixed(2)}}%`);
+    cursor = next;
+  }});
+  pie.style.background = total ? `conic-gradient(${{stops.join(",")}})` : "#edf1ef";
+  card.querySelectorAll(".legend-row").forEach(row => {{
+    const input = row.querySelector("input");
+    const item = active.find(entry => entry.name === input?.dataset.name);
+    row.hidden = !item;
+  }});
+}}
+document.addEventListener("change", event => {{
+  if (event.target.matches('input[data-pie="expense-pie"]')) {{
+    updateExpensePie(document.querySelector('.pie[data-pie="expense-pie"]'));
+  }}
+}});
+</script>
+</head><body><main>
 <div class="eyebrow">Période budgétaire locale</div><h1>{period_label}</h1>
 <div class="kpis">
 <div class="card kpi"><span>Dépenses</span><b class="negative">{euro(expenses)}</b></div>
