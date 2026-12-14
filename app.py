@@ -972,9 +972,11 @@ h1{{font-size:42px;margin:5px 0 28px}}h2{{margin-top:0}}
 .chart-card[data-pie-card="income-pie"] .legend-row{{grid-template-columns:14px auto auto;gap:8px;width:max-content;margin-left:0}}
 .chart-card[data-pie-card="income-pie"] .legend-row span{{white-space:nowrap}}
 .chart-card[data-pie-card="income-pie"] .legend-row b{{white-space:nowrap;font-variant-numeric:tabular-nums}}
-.chart-card[data-pie-card="expense-pie"] .legend{{width:100%}}
-.chart-card[data-pie-card="expense-pie"] .legend-row{{grid-template-columns:14px 14px 1fr;gap:8px}}
-.chart-card[data-pie-card="expense-pie"] .legend-row span{{text-align:right}}
+.chart-card[data-pie-card="expense-pie"] .pie-layout{{justify-content:space-between}}
+.chart-card[data-pie-card="expense-pie"] .legend{{flex:0 1 auto;width:auto;max-width:none}}
+.chart-card[data-pie-card="expense-pie"] .legend-row{{grid-template-columns:14px 14px auto auto;gap:8px;width:max-content;margin-left:0}}
+.chart-card[data-pie-card="expense-pie"] .legend-row span{{text-align:left;white-space:nowrap}}
+.chart-card[data-pie-card="expense-pie"] .legend-row b{{white-space:nowrap;font-variant-numeric:tabular-nums}}
 .kpi span{{color:#627068;font-size:12px;text-transform:uppercase}}.kpi b{{display:block;font-size:30px;margin-top:5px}}
 .positive{{color:#1f7a54}}.negative{{color:#c44d50}}
 .bar-row{{display:grid;grid-template-columns:120px 1fr 90px;gap:10px;align-items:center;margin:12px 0}}
