@@ -106,6 +106,8 @@ Aucune dépendance Python externe n'est requise.
 - règles permanentes visibles et supprimables ;
 - auto-completion des catégories ;
 - gestion des catégories et sous-catégories ;
+- filtres Rang 1 / Sous catégories dans la zone d'analyse ;
+- affichage du chemin hiérarchique ou des sous-catégories directes ;
 - renommage, suppression et déplacement des catégories ;
 - protection contre les cycles de hiérarchie ;
 - hiérarchie multi-niveaux ;
