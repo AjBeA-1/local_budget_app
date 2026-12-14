@@ -11,15 +11,15 @@ python3 app.py
 
 La fenêtre permet de :
 
-1. sélectionner un dossier contenant les CSV ;
-2. cliquer sur **Analyser** ;
+1. sélectionner un dossier contenant les CSV — l’analyse démarre automatiquement ;
+2. utiliser **Analyser** uniquement pour relancer l’analyse après une correction des colonnes ;
 3. afficher la zone **Colonnes** seulement si une correspondance doit être corrigée ;
 4. sélectionner une période et saisir un budget ;
 5. consulter les revenus détaillés avec leur date et leur montant ;
 6. renseigner les catégories inconnues, qui seront mémorisées ;
 7. exporter un rapport HTML autonome.
 
-Le dossier par défaut est `Téléchargements/imports operations`. Tous les fichiers `.csv` présents directement dans ce dossier sont lus ensemble. Le bouton **Choisir un dossier…** permet d’utiliser un autre répertoire. Les sous-dossiers ne sont pas parcourus.
+Le dossier par défaut est `Téléchargements/imports operations`. Tous les fichiers `.csv` présents directement dans ce dossier sont lus ensemble. Dès que le dossier est chargé, l’analyse démarre automatiquement. Le bouton **Choisir un dossier…** permet d’utiliser un autre répertoire. Les sous-dossiers ne sont pas parcourus.
 
 Lorsque plusieurs CSV se recouvrent, les opérations identiques sont fusionnées une seule fois. La signature utilise la date, le montant, le libellé, le numéro de compte et le commentaire, sans tenir compte du solde du compte qui peut changer selon l’export.
 

@@ -676,6 +676,7 @@ class BudgetApp(tk.Tk):
                 "Certains CSV ont été ignorés",
                 details,
             )
+        self.analyze()
 
     def analyze(self) -> None:
         if not self.source_rows:
