@@ -941,7 +941,7 @@ h1{{font-size:42px;margin:5px 0 28px}}h2{{margin-top:0}}
 .eyebrow{{color:#1f7a54;text-transform:uppercase;letter-spacing:.12em;font-weight:bold;font-size:12px}}
 .kpis{{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}}
 .card{{background:white;border:1px solid #d9e2dc;border-radius:18px;padding:20px;margin-bottom:14px}}
-.chart-grid{{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}}
+.chart-grid{{display:grid;grid-template-columns:1fr;gap:14px;margin-bottom:14px}}
 .chart-card{{background:white;border:1px solid #d9e2dc;border-radius:18px;padding:20px}}
 .pie-layout{{display:flex;align-items:center;gap:20px;min-height:220px}}
 .pie{{width:180px;height:180px;border-radius:50%;flex:none}}
