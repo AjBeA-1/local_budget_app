@@ -263,8 +263,12 @@ def pie_chart_html(
 ) -> str:
     """Construit un camembert CSS autonome."""
     colors = [
-        "#1f7a54", "#4f78b5", "#cf8b24", "#c44d50",
+        "#c44d50", "#4f78b5", "#cf8b24", "#8067b7",
         "#8067b7", "#2a9d8f", "#e76f51", "#6c757d",
+    ]
+    positive_colors = [
+        "#1f7a54", "#3b9f68", "#67b985", "#8dcc9f",
+        "#aad9b7", "#2f8f55", "#55ad78", "#78c493",
     ]
     entries = sorted(totals.items(), key=lambda item: item[1], reverse=True)
     total = sum(value for _, value in entries)
@@ -278,9 +282,11 @@ def pie_chart_html(
     stops = []
     legend = []
     for index, (name, value) in enumerate(entries):
-        color = "#1f7a54" if positive else "#c44d50"
-        if not positive:
-            color = colors[index % len(colors)]
+        color = (
+            positive_colors[index % len(positive_colors)]
+            if positive
+            else colors[index % len(colors)]
+        )
         start = cursor
         cursor += value / total * 100
         stops.append(f"{color} {start:.2f}% {cursor:.2f}%")
