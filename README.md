@@ -25,13 +25,15 @@ Lorsque plusieurs CSV se recouvrent, les opérations identiques sont fusionnées
 
 La zone **2. Colonnes** est masquée par défaut. Le bouton **Afficher les colonnes** permet de la replier ou de la déplier lorsque le format CSV nécessite une correction manuelle.
 
-Dans la section **3. Période budget**, choisissez la période à afficher. Chaque période commence à la date du virement salaire `Vir Sepa Commissariat A L'energie` et finit juste avant le virement suivant.
+Dans la section **3. Période budget**, choisissez la période à afficher. Les périodes sont définies par les critères configurables du menu **Critères des périodes**.
 
 Le résumé affiche la liste des revenus de la période sélectionnée avec leur date, leur libellé et leur montant. Le rapport HTML exporté contient également cette liste dans une section dédiée.
 
 Le bouton **Visualisation HTML** crée automatiquement un fichier dans le dossier contenant les CSV. Son nom suit le format `from-25-11-2026_to-14-12-2026_gendate-2026-12-14_13-41-44.html`. La page est ensuite ouverte dans le navigateur par défaut de macOS.
 
-Les périodes ne suivent plus les mois calendaires. Elles commencent à la date d’un revenu dont le libellé commence par `Vir Sepa Commissariat A L'energie`, puis se terminent juste avant le prochain revenu de ce type. La période la plus récente se termine à la dernière opération disponible.
+Les périodes ne suivent plus les mois calendaires. Elles commencent à une opération positive correspondant aux critères configurés, puis se terminent juste avant le déclencheur suivant. Par défaut, le déclencheur est une opération positive supérieure à 3000 €, entre le 25 et le 30 inclus. La période la plus récente se termine à la dernière opération disponible.
+
+Le bouton **Critères des périodes** ouvre les réglages du jour de début, du jour de fin et du montant minimum. La liste affiche les opérations correspondantes. Décochez une opération pour l’exclure du découpage ; les périodes sont recalculées immédiatement.
 
 Le bouton **Mettre à jour** en haut à droite télécharge la dernière version depuis GitHub puis redémarre automatiquement l’application. Les catégories apprises dans `learned_categories.json` restent intactes. Le bouton **Fermer** placé juste dessous ferme la fenêtre.
 

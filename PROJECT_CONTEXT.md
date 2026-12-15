@@ -1,6 +1,6 @@
 # Budget local — contexte durable du projet
 
-Dernière mise à jour : 2026-12-14
+Dernière mise à jour : 2026-12-15
 
 ## But du projet
 
@@ -51,7 +51,7 @@ Flux principal :
 - HTML/CSS/JavaScript dans le rapport généré ;
 - Git pour versionner le projet ;
 - GitHub comme dépôt actuel ;
-- GitLab devra devenir le dépôt durable demandé.
+- GitHub est le dépôt durable actuel.
 
 Aucune dépendance Python externe n'est requise.
 
@@ -97,7 +97,8 @@ Aucune dépendance Python externe n'est requise.
 - analyse automatique au chargement ;
 - bouton `Analyser` pour relancer manuellement ;
 - fusion des CSV avec déduplication ;
-- périodes budgétaires ancrées sur `Vir Sepa Commissariat A L'energie` ;
+- périodes budgétaires définies par une règle configurable : montant positif minimum et plage de jours ;
+- menu **Critères des périodes** avec opérations déclencheuses cochables ;
 - sélection de période dans la zone 3 ;
 - revenus détaillés ;
 - apprentissage permanent par libellé/marchand ;
@@ -127,8 +128,6 @@ Aucune dépendance Python externe n'est requise.
 
 ## Ce qui reste à faire
 
-- Ajouter le dépôt GitLab comme remote durable ;
-- pousser `PROJECT_CONTEXT.md` sur GitLab ;
 - tester l'application avec le CSV public uniquement ;
 - vérifier les dernières modifications HTML dans un navigateur ;
 - décider si les règles permanentes doivent être affichées avec le libellé original ou normalisé ;
@@ -143,7 +142,7 @@ Aucune dépendance Python externe n'est requise.
 - CSV lus uniquement depuis le dossier choisi ;
 - déduplication basée sur date, montant, libellé, numéro de compte et commentaire ;
 - le solde du compte n'est pas utilisé pour la déduplication ;
-- les périodes commencent à un revenu ancrage, pas au mois calendaire ;
+- les périodes commencent à une opération positive correspondant aux critères configurés, pas au mois calendaire ;
 - une catégorisation permanente généralise les opérations similaires ;
 - une catégorisation ponctuelle utilise une clé date + montant + libellé ;
 - une exclusion ciblée est persistante ;

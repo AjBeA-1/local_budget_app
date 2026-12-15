@@ -26,10 +26,15 @@ DATE_FORMATS = (
     "%d/%m/%y",
 )
 UNKNOWN_CATEGORY = "À catégoriser"
-INCOME_ANCHOR_PREFIX = "vir sepa commissariat a l energie"
 LEARNING_FILE = Path(__file__).with_name("learned_categories.json")
 PROJECT_ROOT = Path(__file__).resolve().parent
 DEFAULT_IMPORT_DIRECTORY = Path.home() / "Downloads" / "imports operations"
+DEFAULT_PERIOD_TRIGGER_SETTINGS = {
+    "day_start": 25,
+    "day_end": 30,
+    "minimum_amount": 3000.0,
+    "excluded_operations": [],
+}
 
 
 def parse_amount(value: str) -> float | None:
@@ -128,6 +133,9 @@ def set_category_parent(
         "excluded_operations": list(learning.get("excluded_operations", [])),
         "operation_categories": dict(
             learning.get("operation_categories", {})
+        ),
+        "period_trigger_settings": normalize_period_trigger_settings(
+            learning.get("period_trigger_settings")
         ),
         "category_names": sorted(
             set(learning.get("category_names", [])) | {category},
@@ -411,6 +419,9 @@ def remove_permanent_rule(
         "operation_categories": dict(learning.get("operation_categories", {})),
         "category_names": list(learning.get("category_names", [])),
         "category_hierarchy": dict(learning.get("category_hierarchy", {})),
+        "period_trigger_settings": normalize_period_trigger_settings(
+            learning.get("period_trigger_settings")
+        ),
     }
     if rule_type == "rule":
         updated["labels"].pop(key, None)
@@ -467,24 +478,78 @@ def merchant_key(label: str) -> str:
     return re.sub(r"\s+", " ", key).strip()
 
 
-def is_income_anchor(label: str) -> bool:
-    """Détecte le revenu qui marque le début d'une période."""
-    normalized = re.sub(r"[^a-z0-9]+", " ", label.casefold())
-    normalized = re.sub(r"\s+", " ", normalized).strip()
-    return normalized.startswith(INCOME_ANCHOR_PREFIX)
+def normalize_period_trigger_settings(settings: dict | None) -> dict:
+    """Valide les critères de découpage des périodes."""
+    source = settings or {}
+    day_start = int(source.get("day_start", DEFAULT_PERIOD_TRIGGER_SETTINGS["day_start"]))
+    day_end = int(source.get("day_end", DEFAULT_PERIOD_TRIGGER_SETTINGS["day_end"]))
+    minimum_amount = float(
+        source.get(
+            "minimum_amount",
+            DEFAULT_PERIOD_TRIGGER_SETTINGS["minimum_amount"],
+        )
+    )
+    excluded = source.get("excluded_operations", [])
+    if not 1 <= day_start <= day_end <= 31:
+        raise ValueError("Les jours doivent être compris entre 1 et 31.")
+    if minimum_amount < 0:
+        raise ValueError("Le montant minimum doit être positif.")
+    return {
+        "day_start": day_start,
+        "day_end": day_end,
+        "minimum_amount": minimum_amount,
+        "excluded_operations": list(excluded)
+        if isinstance(excluded, list)
+        else [],
+    }
 
 
-def assign_periods(rows: list[dict]) -> list[dict]:
-    """Regroupe les opérations entre deux revenus d'ancrage."""
+def period_trigger_candidates(
+    rows: list[dict],
+    settings: dict,
+) -> list[dict]:
+    """Retourne les opérations qui peuvent déclencher une période."""
+    settings = normalize_period_trigger_settings(settings)
+    excluded = set(settings["excluded_operations"])
+    return [
+        row
+        for row in period_trigger_matches(rows, settings)
+        if operation_exclusion_key(
+            row["date"],
+            row["amount"],
+            row["label"],
+        ) not in excluded
+    ]
+
+
+def period_trigger_matches(
+    rows: list[dict],
+    settings: dict,
+) -> list[dict]:
+    """Retourne les opérations correspondant aux critères, avant exclusions."""
+    settings = normalize_period_trigger_settings(settings)
+    return [
+        row
+        for row in rows
+        if row["amount"] > settings["minimum_amount"]
+        and settings["day_start"] <= row["date"].day <= settings["day_end"]
+    ]
+
+
+def assign_periods(
+    rows: list[dict],
+    settings: dict | None = None,
+) -> list[dict]:
+    """Regroupe les opérations entre deux déclencheurs configurés."""
+    settings = normalize_period_trigger_settings(settings)
+    candidates = period_trigger_candidates(rows, settings)
     anchors = sorted({
         row["date"].date()
-        for row in rows
-        if row["amount"] > 0 and is_income_anchor(row["label"])
+        for row in candidates
     })
     if not anchors:
         raise ValueError(
-            "Aucun revenu commençant par "
-            "\"Vir Sepa Commissariat A L'energie\" n’a été trouvé."
+            "Aucune opération positive ne correspond aux critères de période."
         )
 
     latest_date = max(row["date"].date() for row in rows)
@@ -520,6 +585,7 @@ def load_learning() -> dict[str, dict[str, str]]:
             "operation_categories": {},
             "category_names": [],
             "category_hierarchy": {},
+            "period_trigger_settings": dict(DEFAULT_PERIOD_TRIGGER_SETTINGS),
         }
     except json.JSONDecodeError as exc:
         raise ValueError(
@@ -542,6 +608,9 @@ def load_learning() -> dict[str, dict[str, str]]:
         "category_hierarchy": data.get("category_hierarchy", {})
         if isinstance(data.get("category_hierarchy", {}), dict)
         else {},
+        "period_trigger_settings": normalize_period_trigger_settings(
+            data.get("period_trigger_settings")
+        ),
     }
 
 
@@ -567,6 +636,9 @@ def remove_category(learning: dict, category: str) -> dict:
         ),
         "operation_categories": dict(
             learning.get("operation_categories", {})
+        ),
+        "period_trigger_settings": normalize_period_trigger_settings(
+            learning.get("period_trigger_settings")
         ),
         "category_names": [
             name
@@ -634,6 +706,9 @@ def rename_category(
             key: new_name if value == old_name else value
             for key, value in learning.get("operation_categories", {}).items()
         },
+        "period_trigger_settings": normalize_period_trigger_settings(
+            learning.get("period_trigger_settings")
+        ),
         "category_names": sorted(
             {
                 new_name if name == old_name else name
@@ -1078,6 +1153,8 @@ class BudgetApp(tk.Tk):
         self.category_analysis_visible = False
         self.category_management_visible = False
         self.rule_management_visible = False
+        self.period_trigger_visible = False
+        self.period_trigger_operation_vars: dict[str, tk.BooleanVar] = {}
         self.import_directory = DEFAULT_IMPORT_DIRECTORY
         load_error = ""
         try:
@@ -1085,6 +1162,9 @@ class BudgetApp(tk.Tk):
         except (OSError, ValueError) as exc:
             self.learning = {"labels": {}, "merchants": {}}
             load_error = str(exc)
+        self.period_trigger_settings = normalize_period_trigger_settings(
+            self.learning.get("period_trigger_settings")
+        )
         self._build_ui()
         self.load_directory(DEFAULT_IMPORT_DIRECTORY)
         if load_error:
@@ -1220,6 +1300,11 @@ class BudgetApp(tk.Tk):
             text="Analyser les catégorisations",
             command=self.toggle_category_analysis,
         ).grid(row=1, column=2, columnspan=4, sticky="w", pady=(12, 0))
+        ttk.Button(
+            learning_frame,
+            text="Critères des périodes",
+            command=self.toggle_period_trigger,
+        ).grid(row=2, column=0, columnspan=6, sticky="w", pady=(12, 0))
 
         self.category_management_frame = ttk.LabelFrame(
             main,
@@ -1337,6 +1422,69 @@ class BudgetApp(tk.Tk):
             columnspan=3,
             sticky="nsew",
             pady=(12, 0),
+        )
+
+        self.period_trigger_frame = ttk.LabelFrame(
+            main,
+            text="5. Critères des périodes",
+            padding=14,
+        )
+        ttk.Label(
+            self.period_trigger_frame,
+            text="Jour début",
+        ).grid(row=0, column=0, sticky="w")
+        self.period_day_start_var = tk.StringVar(
+            value=str(self.period_trigger_settings["day_start"])
+        )
+        ttk.Spinbox(
+            self.period_trigger_frame,
+            from_=1,
+            to=31,
+            textvariable=self.period_day_start_var,
+            width=7,
+        ).grid(row=0, column=1, sticky="w", padx=10)
+        ttk.Label(
+            self.period_trigger_frame,
+            text="Jour fin",
+        ).grid(row=0, column=2, sticky="w", padx=(12, 0))
+        self.period_day_end_var = tk.StringVar(
+            value=str(self.period_trigger_settings["day_end"])
+        )
+        ttk.Spinbox(
+            self.period_trigger_frame,
+            from_=1,
+            to=31,
+            textvariable=self.period_day_end_var,
+            width=7,
+        ).grid(row=0, column=3, sticky="w", padx=10)
+        ttk.Label(
+            self.period_trigger_frame,
+            text="Montant minimum (€)",
+        ).grid(row=0, column=4, sticky="w", padx=(12, 0))
+        self.period_minimum_var = tk.StringVar(
+            value=str(self.period_trigger_settings["minimum_amount"]).replace(".0", "")
+        )
+        ttk.Entry(
+            self.period_trigger_frame,
+            textvariable=self.period_minimum_var,
+            width=12,
+        ).grid(row=0, column=5, sticky="w", padx=10)
+        ttk.Button(
+            self.period_trigger_frame,
+            text="Appliquer les critères",
+            command=self.apply_period_trigger_settings,
+        ).grid(row=0, column=6, sticky="w", padx=(12, 0))
+
+        ttk.Label(
+            self.period_trigger_frame,
+            text="Opérations déclencheuses",
+        ).grid(row=1, column=0, columnspan=7, sticky="w", pady=(14, 6))
+        self.period_trigger_list_frame = ttk.Frame(self.period_trigger_frame)
+        self.period_trigger_list_frame.grid(
+            row=2,
+            column=0,
+            columnspan=7,
+            sticky="ew",
         )
 
         self.category_analysis_frame = ttk.LabelFrame(
@@ -1467,6 +1615,126 @@ class BudgetApp(tk.Tk):
             self.category_analysis_visible = True
             self.refresh_category_analysis()
 
+    def toggle_period_trigger(self) -> None:
+        if self.period_trigger_visible:
+            self.period_trigger_frame.pack_forget()
+            self.period_trigger_visible = False
+        else:
+            before = self.output_frame
+            if self.category_analysis_visible:
+                before = self.category_analysis_frame
+            if self.category_management_visible:
+                before = self.category_management_frame
+            if self.rule_management_visible:
+                before = self.rule_management_frame
+            self.period_trigger_frame.pack(
+                before=before,
+                fill="x",
+                pady=(0, 14),
+            )
+            self.period_trigger_visible = True
+            self.refresh_period_trigger_menu()
+
+    def apply_period_trigger_settings(self) -> None:
+        try:
+            settings = normalize_period_trigger_settings({
+                "day_start": int(self.period_day_start_var.get()),
+                "day_end": int(self.period_day_end_var.get()),
+                "minimum_amount": float(
+                    self.period_minimum_var.get().replace(",", ".")
+                ),
+                "excluded_operations": self.period_trigger_settings[
+                    "excluded_operations"
+                ],
+            })
+        except (TypeError, ValueError) as exc:
+            messagebox.showerror("Critères invalides", str(exc))
+            return
+
+        self.period_trigger_settings = settings
+        updated = dict(self.learning)
+        updated["period_trigger_settings"] = settings
+        try:
+            save_learning(updated)
+        except OSError as exc:
+            messagebox.showerror(
+                "Sauvegarde impossible",
+                f"Impossible d'enregistrer les critères : {exc}",
+            )
+            return
+        self.learning = updated
+        self.analyze()
+
+    def toggle_period_trigger_operation(
+        self,
+        operation_key: str,
+        variable: tk.BooleanVar,
+    ) -> None:
+        excluded = set(self.period_trigger_settings["excluded_operations"])
+        if variable.get():
+            excluded.discard(operation_key)
+        else:
+            excluded.add(operation_key)
+        settings = dict(self.period_trigger_settings)
+        settings["excluded_operations"] = sorted(excluded)
+        updated = dict(self.learning)
+        updated["period_trigger_settings"] = settings
+        try:
+            save_learning(updated)
+        except OSError as exc:
+            messagebox.showerror(
+                "Sauvegarde impossible",
+                f"Impossible d'enregistrer l'opération : {exc}",
+            )
+            variable.set(not variable.get())
+            return
+        self.learning = updated
+        self.period_trigger_settings = settings
+        self.analyze()
+
+    def refresh_period_trigger_menu(self) -> None:
+        settings = normalize_period_trigger_settings(
+            self.period_trigger_settings
+        )
+        self.period_trigger_settings = settings
+        self.period_day_start_var.set(str(settings["day_start"]))
+        self.period_day_end_var.set(str(settings["day_end"]))
+        self.period_minimum_var.set(
+            str(settings["minimum_amount"]).replace(".0", "")
+        )
+
+        for child in self.period_trigger_list_frame.winfo_children():
+            child.destroy()
+        self.period_trigger_operation_vars = {}
+        matches = period_trigger_matches(self.rows, settings)
+        excluded = set(settings["excluded_operations"])
+        if not matches:
+            ttk.Label(
+                self.period_trigger_list_frame,
+                text="Aucune opération ne correspond aux critères.",
+            ).pack(anchor="w")
+            return
+
+        for index, row in enumerate(sorted(matches, key=lambda item: item["date"], reverse=True)):
+            operation_key = operation_exclusion_key(
+                row["date"],
+                row["amount"],
+                row["label"],
+            )
+            variable = tk.BooleanVar(value=operation_key not in excluded)
+            self.period_trigger_operation_vars[operation_key] = variable
+            ttk.Checkbutton(
+                self.period_trigger_list_frame,
+                text=(
+                    f'{row["date"].strftime("%d/%m/%Y")}  '
+                    f'{euro(row["amount"])}  '
+                    f'{row["label"]}'
+                ),
+                variable=variable,
+                command=lambda key=operation_key, var=variable:
+                    self.toggle_period_trigger_operation(key, var),
+            ).grid(row=index, column=0, sticky="w", pady=2)
+
     def toggle_rule_management(self) -> None:
         if self.rule_management_visible:
             self.rule_management_frame.pack_forget()
@@ -1589,9 +1857,12 @@ class BudgetApp(tk.Tk):
             messagebox.showerror("Aucune ligne valide", "Aucune ligne n’a pu être interprétée. Vérifiez les formats de date et montant.")
             return
         try:
-            periods = assign_periods(parsed)
+            periods = assign_periods(
+                parsed,
+                self.period_trigger_settings,
+            )
         except ValueError as exc:
-            messagebox.showerror("Revenu d’ancrage introuvable", str(exc))
+            messagebox.showerror("Déclencheur introuvable", str(exc))
             return
 
         for period in periods:
@@ -1615,6 +1886,7 @@ class BudgetApp(tk.Tk):
         self.refresh()
         self.refresh_unknown_operations()
         self.refresh_category_choices()
+        self.refresh_period_trigger_menu()
 
     def refresh_unknown_operations(self) -> None:
         unknown = sorted(
@@ -1940,6 +2212,9 @@ class BudgetApp(tk.Tk):
             "operation_categories": dict(
                 self.learning.get("operation_categories", {})
             ),
+            "period_trigger_settings": normalize_period_trigger_settings(
+                self.learning.get("period_trigger_settings")
+            ),
         }
         try:
             save_learning(updated)
@@ -2070,6 +2345,9 @@ class BudgetApp(tk.Tk):
             "operation_categories": dict(
                 self.learning.get("operation_categories", {})
             ),
+            "period_trigger_settings": normalize_period_trigger_settings(
+                self.learning.get("period_trigger_settings")
+            ),
             "deleted_categories": [
                 deleted
                 for deleted in self.learning.get("deleted_categories", [])
@@ -2157,6 +2435,9 @@ class BudgetApp(tk.Tk):
             ),
             "operation_categories": dict(
                 self.learning.get("operation_categories", {})
+            ),
+            "period_trigger_settings": normalize_period_trigger_settings(
+                self.learning.get("period_trigger_settings")
             ),
         }
         updated["operation_categories"][operation_key] = category
