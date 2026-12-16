@@ -167,7 +167,7 @@ Aucune dépendance Python externe n'est requise.
 - les noms de catégories sont sensibles à la casse et aux accents ;
 - l'application doit être relancée après une mise à jour ;
 - le bouton `Mettre à jour` utilise Git et exige un remote `origin` configuré ;
-- le dépôt GitLab n'est pas encore configuré ;
+- le dépôt GitHub est configuré ;
 - les tests GUI Tkinter doivent être faits sur macOS ;
 - les résultats de catégorie peuvent dépendre des règles permanentes déjà enregistrées.
 
@@ -182,4 +182,4 @@ Avant toute modification :
 5. ne jamais lire les rapports HTML privés ;
 6. mettre à jour ce fichier lors d'une étape importante ;
 7. valider la syntaxe Python ;
-8. committer puis pousser sur GitLab.
+8. committer puis pousser sur GitHub.
