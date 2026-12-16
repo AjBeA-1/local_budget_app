@@ -1175,7 +1175,25 @@ class BudgetApp(tk.Tk):
         style.configure("Title.TLabel", font=("TkDefaultFont", 22, "bold"))
         style.configure("Heading.TLabel", font=("TkDefaultFont", 12, "bold"))
 
-        main = ttk.Frame(self, padding=24)
+        main_frame = ttk.Frame(self)
+        main_frame.pack(fill="both", expand=True)
+
+        canvas = tk.Canvas(main_frame)
+        scrollbar = ttk.Scrollbar(main_frame, orient="vertical", command=canvas.yview)
+        scrollable_frame = ttk.Frame(canvas)
+
+        scrollable_frame.bind(
+            "<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+        )
+
+        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        main = ttk.Frame(scrollable_frame, padding=24)
         main.pack(fill="both", expand=True)
         title_row = ttk.Frame(main)
         title_row.pack(fill="x")
@@ -1299,12 +1317,12 @@ class BudgetApp(tk.Tk):
             learning_frame,
             text="Analyser les catégorisations",
             command=self.toggle_category_analysis,
-        ).grid(row=1, column=2, columnspan=4, sticky="w", pady=(12, 0))
+        ).grid(row=1, column=2, sticky="w", padx=(10, 0), pady=(12, 0))
         ttk.Button(
             learning_frame,
             text="Critères des périodes",
             command=self.toggle_period_trigger,
-        ).grid(row=2, column=0, columnspan=6, sticky="w", pady=(12, 0))
+        ).grid(row=1, column=3, sticky="w", padx=(10, 0), pady=(12, 0))
 
         self.category_management_frame = ttk.LabelFrame(
             main,
