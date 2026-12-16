@@ -1303,26 +1303,30 @@ class BudgetApp(tk.Tk):
             text="Catégoriser uniquement",
             command=self.categorize_one_operation,
         ).grid(row=0, column=5, sticky="w", padx=(10, 0))
-        ttk.Button(
+        self.category_management_button = ttk.Button(
             learning_frame,
-            text="Gérer les catégories",
+            text="▶ Gérer les catégories",
             command=self.toggle_category_management,
-        ).grid(row=1, column=0, sticky="w", pady=(12, 0))
-        ttk.Button(
+        )
+        self.category_management_button.grid(row=1, column=0, sticky="w", pady=(12, 0))
+        self.rule_management_button = ttk.Button(
             learning_frame,
-            text="Règles de catégorisations",
+            text="▶ Règles de catégorisations",
             command=self.toggle_rule_management,
-        ).grid(row=1, column=1, sticky="w", padx=(10, 0), pady=(12, 0))
-        ttk.Button(
+        )
+        self.rule_management_button.grid(row=1, column=1, sticky="w", padx=(10, 0), pady=(12, 0))
+        self.category_analysis_button = ttk.Button(
             learning_frame,
-            text="Analyser les catégorisations",
+            text="▶ Analyser les catégorisations",
             command=self.toggle_category_analysis,
-        ).grid(row=1, column=2, sticky="w", padx=(10, 0), pady=(12, 0))
-        ttk.Button(
+        )
+        self.category_analysis_button.grid(row=1, column=2, sticky="w", padx=(10, 0), pady=(12, 0))
+        self.period_trigger_button = ttk.Button(
             learning_frame,
-            text="Critères des périodes",
+            text="▶ Critères des périodes",
             command=self.toggle_period_trigger,
-        ).grid(row=1, column=3, sticky="w", padx=(10, 0), pady=(12, 0))
+        )
+        self.period_trigger_button.grid(row=1, column=3, sticky="w", padx=(10, 0), pady=(12, 0))
 
         self.category_management_frame = ttk.LabelFrame(
             main,
@@ -1624,6 +1628,7 @@ class BudgetApp(tk.Tk):
         if self.category_analysis_visible:
             self.category_analysis_frame.pack_forget()
             self.category_analysis_visible = False
+            self.category_analysis_button.configure(text="▶ Analyser les catégorisations")
         else:
             self.category_analysis_frame.pack(
                 before=self.output_frame,
@@ -1631,12 +1636,14 @@ class BudgetApp(tk.Tk):
                 pady=(0, 14),
             )
             self.category_analysis_visible = True
+            self.category_analysis_button.configure(text="▼ Analyser les catégorisations")
             self.refresh_category_analysis()
 
     def toggle_period_trigger(self) -> None:
         if self.period_trigger_visible:
             self.period_trigger_frame.pack_forget()
             self.period_trigger_visible = False
+            self.period_trigger_button.configure(text="▶ Critères des périodes")
         else:
             before = self.output_frame
             if self.category_analysis_visible:
@@ -1651,6 +1658,7 @@ class BudgetApp(tk.Tk):
                 pady=(0, 14),
             )
             self.period_trigger_visible = True
+            self.period_trigger_button.configure(text="▼ Critères des périodes")
             self.refresh_period_trigger_menu()
 
     def apply_period_trigger_settings(self) -> None:
@@ -1757,6 +1765,7 @@ class BudgetApp(tk.Tk):
         if self.rule_management_visible:
             self.rule_management_frame.pack_forget()
             self.rule_management_visible = False
+            self.rule_management_button.configure(text="▶ Règles de catégorisations")
         else:
             before = self.output_frame
             if self.category_analysis_visible:
@@ -1769,12 +1778,14 @@ class BudgetApp(tk.Tk):
                 pady=(0, 14),
             )
             self.rule_management_visible = True
+            self.rule_management_button.configure(text="▼ Règles de catégorisations")
             self.refresh_rule_management()
 
     def toggle_category_management(self) -> None:
         if self.category_management_visible:
             self.category_management_frame.pack_forget()
             self.category_management_visible = False
+            self.category_management_button.configure(text="▶ Gérer les catégories")
         else:
             before = (
                 self.category_analysis_frame
@@ -1787,6 +1798,7 @@ class BudgetApp(tk.Tk):
                 pady=(0, 14),
             )
             self.category_management_visible = True
+            self.category_management_button.configure(text="▼ Gérer les catégories")
             self.refresh_category_management()
 
     def choose_directory(self) -> None:
