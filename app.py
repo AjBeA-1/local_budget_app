@@ -1255,7 +1255,8 @@ class BudgetApp(tk.Tk):
         main_frame.pack(fill="both", expand=True)
 
         canvas = tk.Canvas(main_frame)
-        scrollbar = ttk.Scrollbar(main_frame, orient="vertical", command=canvas.yview)
+        scrollbar_v = ttk.Scrollbar(main_frame, orient="vertical", command=canvas.yview)
+        scrollbar_h = ttk.Scrollbar(main_frame, orient="horizontal", command=canvas.xview)
         scrollable_frame = ttk.Frame(canvas)
 
         scrollable_frame.bind(
@@ -1264,10 +1265,11 @@ class BudgetApp(tk.Tk):
         )
 
         canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
-        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.configure(yscrollcommand=scrollbar_v.set, xscrollcommand=scrollbar_h.set)
 
         canvas.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
+        scrollbar_v.pack(side="right", fill="y")
+        scrollbar_h.pack(side="bottom", fill="x")
 
         main = ttk.Frame(scrollable_frame, padding=24)
         main.pack(fill="both", expand=True)
@@ -1700,6 +1702,15 @@ class BudgetApp(tk.Tk):
             self.category_analysis_frame,
             textvariable=self.category_relationship_var,
         ).grid(row=1, column=1, columnspan=3, sticky="w", padx=10, pady=(12, 0))
+        self.category_total_var = tk.StringVar()
+        ttk.Label(
+            self.category_analysis_frame,
+            text="Total",
+        ).grid(row=1, column=4, sticky="w", padx=(14, 0), pady=(12, 0))
+        ttk.Label(
+            self.category_analysis_frame,
+            textvariable=self.category_total_var,
+        ).grid(row=1, column=5, sticky="w", padx=10, pady=(12, 0))
         ttk.Label(
             self.category_analysis_frame,
             text="Opération",
@@ -2440,6 +2451,20 @@ class BudgetApp(tk.Tk):
             if current
             else "Sélectionnez une catégorie."
         )
+
+        included_categories = {current} if current else set()
+        if current and self.show_subcategories_var.get():
+            children = [child for child, p in hierarchy.items() if p == current]
+            included_categories.update(children)
+        category_amounts = {}
+        for row in selected:
+            if row["category"] in included_categories:
+                category_amounts[row["category"]] = category_amounts.get(row["category"], 0) + row["amount"]
+        total = sum(category_amounts.values()) if category_amounts else 0
+        sorted_categories = sorted(category_amounts.items(), key=lambda x: x[0].casefold())
+        parts = [f"{cat}: {euro(by_cat)}" for cat, by_cat in sorted_categories]
+        details = ", ".join(parts)
+        self.category_total_var.set(f"{euro(total)} ({details})" if details else euro(total))
 
         operations = [
             row
