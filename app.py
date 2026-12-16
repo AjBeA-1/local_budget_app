@@ -1706,15 +1706,15 @@ class BudgetApp(tk.Tk):
         ttk.Label(
             self.category_analysis_frame,
             text="Total",
-        ).grid(row=1, column=4, sticky="w", padx=(14, 0), pady=(12, 0))
+        ).grid(row=2, column=0, sticky="w", pady=(12, 0))
         ttk.Label(
             self.category_analysis_frame,
             textvariable=self.category_total_var,
-        ).grid(row=1, column=5, sticky="w", padx=10, pady=(12, 0))
+        ).grid(row=2, column=1, columnspan=5, sticky="w", padx=10, pady=(12, 0))
         ttk.Label(
             self.category_analysis_frame,
             text="Opération",
-        ).grid(row=2, column=0, sticky="w", pady=(12, 0))
+        ).grid(row=3, column=0, sticky="w", pady=(12, 0))
         self.category_operation_var = tk.StringVar()
         self.category_operation_combo = ttk.Combobox(
             self.category_analysis_frame,
@@ -1723,7 +1723,7 @@ class BudgetApp(tk.Tk):
             width=48,
         )
         self.category_operation_combo.grid(
-            row=2,
+            row=3,
             column=1,
             sticky="w",
             padx=10,
@@ -1733,7 +1733,7 @@ class BudgetApp(tk.Tk):
             self.category_analysis_frame,
             text="Exclure l'opération",
             command=self.exclude_operation,
-        ).grid(row=2, column=2, sticky="w", padx=(10, 0), pady=(12, 0))
+        ).grid(row=3, column=2, sticky="w", padx=(10, 0), pady=(12, 0))
 
         self.category_analysis_text = tk.Text(
             self.category_analysis_frame,
@@ -1743,7 +1743,7 @@ class BudgetApp(tk.Tk):
             font=("TkDefaultFont", 11),
         )
         self.category_analysis_text.grid(
-            row=3,
+            row=4,
             column=0,
             columnspan=3,
             sticky="nsew",
@@ -2462,9 +2462,15 @@ class BudgetApp(tk.Tk):
                 category_amounts[row["category"]] = category_amounts.get(row["category"], 0) + row["amount"]
         total = sum(category_amounts.values()) if category_amounts else 0
         sorted_categories = sorted(category_amounts.items(), key=lambda x: x[0].casefold())
-        parts = [f"{cat}: {euro(by_cat)}" for cat, by_cat in sorted_categories]
+        parts = []
+        for cat, by_cat in sorted_categories:
+            sign = "-" if by_cat < 0 else "+"
+            amount_str = f"{abs(by_cat):,.2f}".replace(",", " ").replace(".", ",")
+            parts.append(f"{cat}: {sign}{amount_str} €")
         details = ", ".join(parts)
-        self.category_total_var.set(f"{euro(total)} ({details})" if details else euro(total))
+        total_sign = "-" if total < 0 else "+"
+        total_str = f"{abs(total):,.2f}".replace(",", " ").replace(".", ",")
+        self.category_total_var.set(f"{total_sign}{total_str} € ({details})" if details else f"{total_sign}{total_str} €")
 
         operations = [
             row
