@@ -608,6 +608,9 @@ def load_learning() -> dict[str, dict[str, str]]:
         "category_hierarchy": data.get("category_hierarchy", {})
         if isinstance(data.get("category_hierarchy", {}), dict)
         else {},
+        "categories_budgets": data.get("categories_budgets", {})
+        if isinstance(data.get("categories_budgets", {}), dict)
+        else {},
         "period_trigger_settings": normalize_period_trigger_settings(
             data.get("period_trigger_settings")
         ),
@@ -666,6 +669,11 @@ def remove_category(learning: dict, category: str) -> dict:
         for key, value in updated["operation_categories"].items()
         if value != category
     }
+    updated["categories_budgets"] = {
+        key: value
+        for key, value in learning.get("categories_budgets", {}).items()
+        if key != category
+    }
     return updated
 
 
@@ -723,6 +731,10 @@ def rename_category(
                 new_name if parent == old_name else parent
             )
             for child, parent in learning.get("category_hierarchy", {}).items()
+        },
+        "categories_budgets": {
+            new_name if key == old_name else key: value
+            for key, value in learning.get("categories_budgets", {}).items()
         },
     }
     return updated
@@ -1046,9 +1058,9 @@ def build_report(
                 for child in sorted(children, key=str.casefold):
                     if child not in categories_budgets:
                         continue
-                    child_budget = categories_budgets[child]
+                    child_budget_val = categories_budgets[child]
                     child_spent = abs(categories.get(child, 0))
-                    child_percentage = (child_spent / child_budget) * 100
+                    child_percentage = (child_spent / child_budget_val) * 100
                     if child_percentage < 100:
                         child_bar_class = "budget-bar-yellow"
                     elif child_percentage == 100:
@@ -1056,7 +1068,7 @@ def build_report(
                     else:
                         child_bar_class = "budget-bar-red"
                     children_html.append(
-                        f'<div class="budget-category"><span class="budget-label">{html.escape(child)}: Budget: {euro(child_budget)} | Dépensé: {euro(child_spent)} | {child_percentage:.0f}%</span>'
+                        f'<div class="budget-category"><span class="budget-label">{html.escape(child)}: Budget: {euro(child_budget_val)} | Dépensé: {euro(child_spent)} | {child_percentage:.0f}%</span>'
                         f'<div class="budget-bar-track"><div class="budget-bar-fill {child_bar_class}" '
                         f'style="width:{child_percentage:.1f}%">{child_percentage:.0f}%</div></div></div>'
                     )
@@ -1119,7 +1131,7 @@ h1{{font-size:42px;margin:5px 0 28px}}h2{{margin-top:0}}
 .legend{{flex:1}}.legend-row{{display:grid;grid-template-columns:14px 1fr auto;gap:8px;align-items:center;margin:9px 0}}
 .legend-row input{{margin:0}}.legend-row input:checked{{accent-color:#c44d50}}
 .legend-row i{{width:12px;height:12px;border-radius:3px}}.legend-row b{{font-size:13px}}
- .chart-card[data-pie-card="income-pie"] .pie-layout{{justify-content:space-between}}
+.chart-card[data-pie-card="income-pie"] .pie-layout{{justify-content:space-between}}
  .budget-section{{margin-bottom:14px}}
  .budget-category{{margin:8px 0}}
  .budget-label{{display:block;margin-bottom:4px;font-weight:bold}}
@@ -1127,7 +1139,7 @@ h1{{font-size:42px;margin:5px 0 28px}}h2{{margin-top:0}}
  .budget-bar-fill{{height:100%;display:flex;align-items:center;justify-content:center;color:black;font-weight:bold;font-size:12px;border-radius:12px}}
  .budget-bar-yellow{{background:#ffd700}}.budget-bar-green{{background:#4CAF50}}.budget-bar-red{{background:#f44336}}
  .budget-children{{margin-left:24px}}
-.chart-card[data-pie-card="income-pie"] .legend{{flex:0 1 auto;width:auto;max-width:none}}
+ .chart-card[data-pie-card="income-pie"] .legend{{flex:0 1 auto;width:auto;max-width:none}}
 .chart-card[data-pie-card="income-pie"] .legend-row{{grid-template-columns:14px auto auto;gap:8px;width:max-content;margin-left:0}}
 .chart-card[data-pie-card="income-pie"] .legend-row span{{white-space:nowrap}}
 .chart-card[data-pie-card="income-pie"] .legend-row b{{white-space:nowrap;font-variant-numeric:tabular-nums}}
@@ -1180,7 +1192,7 @@ document.addEventListener("change", event => {{
 <div class="card kpi"><span>Revenus</span><b class="positive">{euro(income)}</b></div>
 <div class="card kpi"><span>Dépenses</span><b class="negative">{euro(expenses)}</b></div>
 <div class="card kpi"><span>Solde</span><b class="{'positive' if balance >= 0 else 'negative'}">{euro(balance)}</b></div>
-</div>
+ </div>
  <div class="chart-grid">{income_pie}{expense_pie}</div>
  {budget_html}
  <div class="card"><h2>Dépenses par catégorie</h2>{category_rows or "<p>Aucune dépense.</p>"}</div>
@@ -1207,6 +1219,7 @@ class BudgetApp(tk.Tk):
         self.category_management_visible = False
         self.rule_management_visible = False
         self.period_trigger_visible = False
+        self.category_budget_management_visible = False
         self.period_trigger_operation_vars: dict[str, tk.BooleanVar] = {}
         self.import_directory = DEFAULT_IMPORT_DIRECTORY
         load_error = ""
@@ -1218,6 +1231,7 @@ class BudgetApp(tk.Tk):
         self.period_trigger_settings = normalize_period_trigger_settings(
             self.learning.get("period_trigger_settings")
         )
+        self.categories_budgets = self.learning.get("categories_budgets", {})
         self._build_ui()
         self.load_directory(DEFAULT_IMPORT_DIRECTORY)
         if load_error:
@@ -1380,6 +1394,12 @@ class BudgetApp(tk.Tk):
             command=self.toggle_period_trigger,
         )
         self.period_trigger_button.grid(row=1, column=3, sticky="w", padx=(10, 0), pady=(12, 0))
+        self.category_budget_management_button = ttk.Button(
+            learning_frame,
+            text="▶ Gérer les budgets par catégories",
+            command=self.toggle_category_budget_management,
+        )
+        self.category_budget_management_button.grid(row=1, column=4, sticky="w", padx=(10, 0), pady=(12, 0))
 
         self.category_management_frame = ttk.LabelFrame(
             main,
@@ -1562,6 +1582,71 @@ class BudgetApp(tk.Tk):
             sticky="ew",
         )
 
+        self.budget_management_frame = ttk.LabelFrame(
+            main,
+            text="5. Gestion des budgets par catégories",
+            padding=14,
+        )
+        self.budget_category_var = tk.StringVar()
+        self.budget_amount_var = tk.StringVar()
+        self.budget_display_mode = tk.IntVar(value=0)
+        ttk.Label(self.budget_management_frame, text="Catégorie").grid(row=0, column=0, sticky="w")
+        self.budget_category_combo = ttk.Combobox(
+            self.budget_management_frame,
+            textvariable=self.budget_category_var,
+            state="normal",
+            width=28,
+        )
+        self.budget_category_combo.grid(row=0, column=1, sticky="w", padx=10)
+        self.budget_category_combo.bind(
+            "<<ComboboxSelected>>",
+            self.on_budget_category_selected,
+        )
+        ttk.Label(self.budget_management_frame, text="Budget (€)").grid(row=0, column=2, sticky="w", padx=(12, 0))
+        ttk.Entry(
+            self.budget_management_frame,
+            textvariable=self.budget_amount_var,
+            width=15,
+        ).grid(row=0, column=3, sticky="w", padx=10)
+        ttk.Button(
+            self.budget_management_frame,
+            text="Enregistrer",
+            command=self.save_category_budget,
+        ).grid(row=0, column=4, sticky="w", padx=10)
+        self.budget_info_label = ttk.Label(self.budget_management_frame, text="", wraplength=500)
+        self.budget_info_label.grid(row=1, column=0, columnspan=5, sticky="w", pady=(8, 0))
+        ttk.Frame(self.budget_management_frame, height=8).grid(row=2, column=0, columnspan=5)
+        ttk.Label(self.budget_management_frame, text="Affichage:").grid(row=3, column=0, sticky="w")
+        ttk.Radiobutton(
+            self.budget_management_frame,
+            text="Masqué",
+            variable=self.budget_display_mode,
+            value=0,
+            command=self.refresh_category_budget_management,
+        ).grid(row=2, column=1, sticky="w", padx=10)
+        ttk.Radiobutton(
+            self.budget_management_frame,
+            text="Valorisées uniquement",
+            variable=self.budget_display_mode,
+            value=1,
+            command=self.refresh_category_budget_management,
+        ).grid(row=2, column=2, sticky="w", padx=10)
+        ttk.Radiobutton(
+            self.budget_management_frame,
+            text="Tout afficher",
+            variable=self.budget_display_mode,
+            value=2,
+            command=self.refresh_category_budget_management,
+        ).grid(row=2, column=3, sticky="w", padx=10)
+        self.budget_list_frame = ttk.Frame(self.budget_management_frame)
+        self.budget_list_frame.grid(
+            row=3,
+            column=0,
+            columnspan=5,
+            sticky="ew",
+            pady=(14, 0),
+        )
+
         self.category_analysis_frame = ttk.LabelFrame(
             main,
             text="6. Analyse des catégorisations",
@@ -1713,6 +1798,134 @@ class BudgetApp(tk.Tk):
             self.period_trigger_visible = True
             self.period_trigger_button.configure(text="▼ Critères des périodes")
             self.refresh_period_trigger_menu()
+
+    def toggle_category_budget_management(self) -> None:
+        if self.category_budget_management_visible:
+            self.budget_management_frame.pack_forget()
+            self.category_budget_management_visible = False
+            self.category_budget_management_button.configure(text="▶ Gérer les budgets par catégories")
+        else:
+            before = self.output_frame
+            if self.category_analysis_visible:
+                before = self.category_analysis_frame
+            if self.category_management_visible:
+                before = self.category_management_frame
+            if self.rule_management_visible:
+                before = self.rule_management_frame
+            if self.period_trigger_visible:
+                before = self.period_trigger_frame
+            self.budget_management_frame.pack(
+                before=before,
+                fill="x",
+                pady=(0, 14),
+            )
+            self.category_budget_management_visible = True
+            self.category_budget_management_button.configure(text="▼ Gérer les budgets par catégories")
+            self.refresh_category_budget_management()
+
+    def refresh_category_budget_management(self) -> None:
+        all_categories = get_all_categories(self.learning)
+        self.budget_category_combo["values"] = sorted(all_categories, key=str.casefold)
+        self.budget_category_var.set("")
+        self.budget_amount_var.set("")
+        display_mode = self.budget_display_mode.get()
+        if display_mode == 0:
+            self.budget_list_frame.grid_remove()
+            return
+        self.budget_list_frame.grid(
+            row=3,
+            column=0,
+            columnspan=5,
+            sticky="ew",
+            pady=(14, 0),
+        )
+        for child in self.budget_list_frame.winfo_children():
+            child.destroy()
+        if not all_categories:
+            ttk.Label(self.budget_list_frame, text="Aucune catégorie disponible.").pack(anchor="w")
+            return
+        hierarchy = self.learning.get("category_hierarchy", {})
+        budgets = self.categories_budgets or {}
+        sorted_categories = sorted(all_categories, key=str.casefold)
+        for category in sorted_categories:
+            if display_mode == 1:
+                budget = budgets.get(category, 0)
+                children = [child for child, parent in hierarchy.items() if parent == category]
+                has_children_budget = any(budgets.get(child, 0) > 0 for child in children)
+                if budget <= 0 and not has_children_budget:
+                    continue
+            budget = budgets.get(category, 0)
+            children = [child for child, parent in hierarchy.items() if parent == category]
+            children_budget_sum = sum(budgets.get(child, 0) for child in children)
+            total_budget = budget + children_budget_sum
+            child_labels = []
+            for child in children:
+                child_b = budgets.get(child, 0)
+                if child_b > 0:
+                    child_labels.append(f"{child}: {euro(child_b)}")
+            child_str = ", ".join(child_labels) if child_labels else ""
+            budget_status = f"Budget: {euro(budget)}"
+            if children:
+                budget_status += f" (Total avec sous-catégories: {euro(total_budget)})"
+                if child_str:
+                    budget_status += f" [{child_str}]"
+            ttk.Label(
+                self.budget_list_frame,
+                text=f"{category}: {budget_status}",
+            ).pack(anchor="w", pady=2)
+
+    def save_category_budget(self) -> None:
+        category = self.budget_category_var.get().strip()
+        amount_str = self.budget_amount_var.get().strip()
+        if not category:
+            messagebox.showerror("Erreur", "Veuillez sélectionner une catégorie.")
+            return
+        if not amount_str:
+            messagebox.showerror("Erreur", "Veuillez entrer un montant.")
+            return
+        try:
+            amount = float(amount_str.replace(",", "."))
+        except ValueError:
+            messagebox.showerror("Erreur", "Montant invalide.")
+            return
+        updated_budgets = dict(self.categories_budgets)
+        updated_budgets[category] = amount
+        updated = dict(self.learning)
+        updated["categories_budgets"] = updated_budgets
+        try:
+            save_learning(updated)
+        except OSError as exc:
+            messagebox.showerror("Sauvegarde impossible", f"Impossible d'enregistrer le budget : {exc}")
+            return
+        self.learning = updated
+        self.categories_budgets = updated_budgets
+        self.refresh_category_budget_management()
+
+    def on_budget_category_selected(self, event=None) -> None:
+        category = self.budget_category_var.get().strip()
+        if not category:
+            self.budget_amount_var.set("")
+            self.budget_info_label.configure(text="")
+            return
+        budgets = self.categories_budgets or {}
+        budget = budgets.get(category, 0)
+        hierarchy = self.learning.get("category_hierarchy", {})
+        children = [child for child, parent in hierarchy.items() if parent == category]
+        children_budget_sum = sum(budgets.get(child, 0) for child in children)
+        total_budget = budget + children_budget_sum
+        child_labels = []
+        for child in children:
+            child_b = budgets.get(child, 0)
+            if child_b > 0:
+                child_labels.append(f"{child}: {euro(child_b)}")
+        child_str = ", ".join(child_labels) if child_labels else ""
+        budget_status = f"Budget: {euro(budget)}"
+        if children:
+            budget_status += f" (Total avec sous-catégories: {euro(total_budget)})"
+            if child_str:
+                budget_status += f" [{child_str}]"
+        self.budget_amount_var.set(str(budget) if budget > 0 else "")
+        self.budget_info_label.configure(text=f"{category}: {budget_status}")
 
     def apply_period_trigger_settings(self) -> None:
         try:
