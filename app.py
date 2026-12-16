@@ -965,8 +965,10 @@ def build_report(
     rows: list[dict],
     period_key: str,
     hierarchy: dict[str, str] | None = None,
+    categories_budgets: dict[str, float] | None = None,
 ) -> str:
     """Construit un rapport HTML autonome."""
+    categories_budgets = categories_budgets or {}
     month_rows = [row for row in rows if row.get("period") == period_key]
     expenses = sum(-row["amount"] for row in month_rows if row["amount"] < 0)
     income = sum(row["amount"] for row in month_rows if row["amount"] > 0)
@@ -1019,6 +1021,49 @@ def build_report(
         show_details=False,
         interactive=True,
     )
+
+    budget_html = ""
+    if categories_budgets:
+        budget_categories_html = []
+        for cat in sorted(categories_budgets.keys(), key=str.casefold):
+            budget = categories_budgets[cat]
+            spent = abs(categories.get(cat, 0))
+            if budget > 0:
+                percentage = (spent / budget) * 100
+                if percentage < 100:
+                    bar_class = "budget-bar-yellow"
+                elif percentage == 100:
+                    bar_class = "budget-bar-green"
+                else:
+                    bar_class = "budget-bar-red"
+                budget_categories_html.append(
+                    f'<div class="budget-category"><span class="budget-label">{html.escape(cat)}: Budget: {euro(budget)} | Dépensé: {euro(spent)} | {percentage:.0f}%</span>'
+                    f'<div class="budget-bar-track"><div class="budget-bar-fill {bar_class}" '
+                    f'style="width:{percentage:.1f}%">{percentage:.0f}%</div></div></div>'
+                )
+                children = [child for child, parent in hierarchy.items() if parent == cat]
+                children_html = []
+                for child in sorted(children, key=str.casefold):
+                    if child not in categories_budgets:
+                        continue
+                    child_budget = categories_budgets[child]
+                    child_spent = abs(categories.get(child, 0))
+                    child_percentage = (child_spent / child_budget) * 100
+                    if child_percentage < 100:
+                        child_bar_class = "budget-bar-yellow"
+                    elif child_percentage == 100:
+                        child_bar_class = "budget-bar-green"
+                    else:
+                        child_bar_class = "budget-bar-red"
+                    children_html.append(
+                        f'<div class="budget-category"><span class="budget-label">{html.escape(child)}: Budget: {euro(child_budget)} | Dépensé: {euro(child_spent)} | {child_percentage:.0f}%</span>'
+                        f'<div class="budget-bar-track"><div class="budget-bar-fill {child_bar_class}" '
+                        f'style="width:{child_percentage:.1f}%">{child_percentage:.0f}%</div></div></div>'
+                    )
+                if children_html:
+                    budget_categories_html.append(f'<div class="budget-children">{"".join(children_html)}</div>')
+        if budget_categories_html:
+            budget_html = f'<div class="card"><h2>Budgets par catégorie</h2><div class="budget-section">{"".join(budget_categories_html)}</div></div>'
 
     operation_rows = ""
     for row in sorted(month_rows, key=lambda item: item["date"], reverse=True):
@@ -1074,7 +1119,14 @@ h1{{font-size:42px;margin:5px 0 28px}}h2{{margin-top:0}}
 .legend{{flex:1}}.legend-row{{display:grid;grid-template-columns:14px 1fr auto;gap:8px;align-items:center;margin:9px 0}}
 .legend-row input{{margin:0}}.legend-row input:checked{{accent-color:#c44d50}}
 .legend-row i{{width:12px;height:12px;border-radius:3px}}.legend-row b{{font-size:13px}}
-.chart-card[data-pie-card="income-pie"] .pie-layout{{justify-content:space-between}}
+ .chart-card[data-pie-card="income-pie"] .pie-layout{{justify-content:space-between}}
+ .budget-section{{margin-bottom:14px}}
+ .budget-category{{margin:8px 0}}
+ .budget-label{{display:block;margin-bottom:4px;font-weight:bold}}
+ .budget-bar-track{{height:24px;background:#f0f0f0;border-radius:12px;overflow:hidden}}
+ .budget-bar-fill{{height:100%;display:flex;align-items:center;justify-content:center;color:black;font-weight:bold;font-size:12px;border-radius:12px}}
+ .budget-bar-yellow{{background:#ffd700}}.budget-bar-green{{background:#4CAF50}}.budget-bar-red{{background:#f44336}}
+ .budget-children{{margin-left:24px}}
 .chart-card[data-pie-card="income-pie"] .legend{{flex:0 1 auto;width:auto;max-width:none}}
 .chart-card[data-pie-card="income-pie"] .legend-row{{grid-template-columns:14px auto auto;gap:8px;width:max-content;margin-left:0}}
 .chart-card[data-pie-card="income-pie"] .legend-row span{{white-space:nowrap}}
@@ -1129,8 +1181,9 @@ document.addEventListener("change", event => {{
 <div class="card kpi"><span>Dépenses</span><b class="negative">{euro(expenses)}</b></div>
 <div class="card kpi"><span>Solde</span><b class="{'positive' if balance >= 0 else 'negative'}">{euro(balance)}</b></div>
 </div>
-<div class="chart-grid">{income_pie}{expense_pie}</div>
-<div class="card"><h2>Dépenses par catégorie</h2>{category_rows or "<p>Aucune dépense.</p>"}</div>
+ <div class="chart-grid">{income_pie}{expense_pie}</div>
+ {budget_html}
+ <div class="card"><h2>Dépenses par catégorie</h2>{category_rows or "<p>Aucune dépense.</p>"}</div>
 <div class="card"><h2>Revenus détaillés</h2><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Montant</th></tr></thead>
 <tbody>{income_rows or '<tr><td colspan="4">Aucun revenu pour cette période.</td></tr>'}</tbody></table></div>
 <div class="card"><h2>Opérations</h2><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Montant</th></tr></thead>
@@ -2556,6 +2609,7 @@ class BudgetApp(tk.Tk):
             self.rows,
             period_key,
             self.learning.get("category_hierarchy", {}),
+            self.categories_budgets,
         )
         generated_at = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         period_start, period_end = self.month_var.get().split(" → ", 1)
