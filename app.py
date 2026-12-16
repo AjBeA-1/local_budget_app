@@ -1037,7 +1037,16 @@ def build_report(
     budget_html = ""
     if categories_budgets:
         budget_categories_html = []
+        all_child_categories = set(hierarchy.keys()) if hierarchy else set()
+        parents_with_budget = {
+            parent for child, parent in hierarchy.items()
+            if parent in categories_budgets and categories_budgets[parent] > 0
+        }
         for cat in sorted(categories_budgets.keys(), key=str.casefold):
+            if cat in all_child_categories:
+                parent = hierarchy.get(cat)
+                if parent and parent in parents_with_budget:
+                    continue
             budget = categories_budgets[cat]
             spent = abs(categories.get(cat, 0))
             if budget > 0:
