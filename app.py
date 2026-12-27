@@ -1271,7 +1271,7 @@ class BudgetApp(tk.Tk):
         scrollbar_v.pack(side="right", fill="y")
         scrollbar_h.pack(side="bottom", fill="x")
 
-        main = ttk.Frame(scrollable_frame, padding=24)
+        main = ttk.Frame(scrollable_frame, padding=12)
         main.pack(fill="both", expand=True)
         title_row = ttk.Frame(main)
         title_row.pack(fill="x")
@@ -1290,7 +1290,7 @@ class BudgetApp(tk.Tk):
             text="Fermer",
             command=self.destroy,
         ).pack(fill="x", pady=(6, 0))
-        controls = ttk.LabelFrame(main, text="1. Répertoire CSV", padding=14)
+        controls = ttk.LabelFrame(main, text="1. Répertoire CSV", padding=8)
         controls.pack(fill="x")
         button_row = ttk.Frame(controls)
         button_row.pack(fill="x")
@@ -1306,10 +1306,10 @@ class BudgetApp(tk.Tk):
             command=self.toggle_mapping,
         )
         self.mapping_toggle_button.pack(side="left", padx=(10, 0))
-        self.directory_label = ttk.Label(button_row, text=str(DEFAULT_IMPORT_DIRECTORY))
+        self.directory_label = ttk.Label(button_row, text=str(DEFAULT_IMPORT_DIRECTORY), wraplength=500)
         self.directory_label.pack(side="left", padx=12)
 
-        self.mapping_frame = ttk.LabelFrame(main, text="2. Colonnes", padding=14)
+        self.mapping_frame = ttk.LabelFrame(main, text="2. Colonnes", padding=8)
         self.mapping_visible = False
         self.mapping_vars = {}
         fields = (
@@ -1325,7 +1325,7 @@ class BudgetApp(tk.Tk):
             combo.grid(row=index, column=1, sticky="w", padx=10)
             self.mapping_vars[key] = (variable, combo)
 
-        self.options_frame = ttk.LabelFrame(main, text="3. Période budget", padding=14)
+        self.options_frame = ttk.LabelFrame(main, text="3. Période budget", padding=8)
         self.options_frame.pack(fill="x")
         ttk.Label(self.options_frame, text="Période budget").grid(
             row=0, column=0, sticky="w"
@@ -1348,21 +1348,27 @@ class BudgetApp(tk.Tk):
         self.status = tk.StringVar(value="Chargement du dossier CSV par défaut…")
         ttk.Label(main, textvariable=self.status).pack(anchor="w", pady=(14, 8))
 
-        learning_frame = ttk.LabelFrame(main, text="4. Apprentissage des catégories", padding=14)
+        learning_frame = ttk.LabelFrame(main, text="4. Apprentissage des catégories", padding=8)
         learning_frame.pack(fill="x", pady=(0, 14))
-        ttk.Label(learning_frame, text="Opération inconnue").grid(row=0, column=0, sticky="w")
+        # Ligne de saisie et boutons dans deux cadres distincts : les colonnes
+        # de l'un n'élargissent pas celles de l'autre.
+        input_row = ttk.Frame(learning_frame)
+        input_row.pack(anchor="w")
+        toggle_row = ttk.Frame(learning_frame)
+        toggle_row.pack(anchor="w", pady=(8, 0))
+        ttk.Label(input_row, text="Opération inconnue").grid(row=0, column=0, sticky="w")
         self.unknown_var = tk.StringVar()
         self.unknown_combo = ttk.Combobox(
-            learning_frame, textvariable=self.unknown_var, state="readonly", width=38
+            input_row, textvariable=self.unknown_var, state="readonly", width=30
         )
-        self.unknown_combo.grid(row=0, column=1, sticky="w", padx=10)
-        ttk.Label(learning_frame, text="Catégorie").grid(row=0, column=2, sticky="w", padx=(12, 0))
+        self.unknown_combo.grid(row=0, column=1, sticky="w", padx=(4, 0))
+        ttk.Label(input_row, text="Catégorie").grid(row=0, column=2, sticky="w", padx=(8, 0))
         self.learn_category_var = tk.StringVar()
         self.learn_category_combo = ttk.Combobox(
-            learning_frame,
+            input_row,
             textvariable=self.learn_category_var,
             state="normal",
-            width=22,
+            width=18,
         )
         self.learn_category_combo.bind(
             "<KeyRelease>",
@@ -1372,50 +1378,50 @@ class BudgetApp(tk.Tk):
             "<<ComboboxSelected>>",
             lambda _event: self.refresh_category_choices(),
         )
-        self.learn_category_combo.grid(row=0, column=3, sticky="w", padx=10)
-        ttk.Button(learning_frame, text="Apprendre", command=self.learn_category).grid(
-            row=0, column=4, sticky="w"
+        self.learn_category_combo.grid(row=0, column=3, sticky="w", padx=(4, 0))
+        ttk.Button(input_row, text="Apprendre", command=self.learn_category).grid(
+            row=0, column=4, sticky="w", padx=(8, 0)
         )
         ttk.Button(
-            learning_frame,
+            input_row,
             text="Catégoriser uniquement",
             command=self.categorize_one_operation,
-        ).grid(row=0, column=5, sticky="w", padx=(10, 0))
+        ).grid(row=0, column=5, sticky="w", padx=(4, 0))
         self.category_management_button = ttk.Button(
-            learning_frame,
+            toggle_row,
             text="▶ Gérer les catégories",
             command=self.toggle_category_management,
         )
-        self.category_management_button.grid(row=1, column=0, sticky="w", pady=(12, 0))
+        self.category_management_button.grid(row=0, column=0, sticky="ew", padx=(0, 4), pady=2)
         self.rule_management_button = ttk.Button(
-            learning_frame,
+            toggle_row,
             text="▶ Règles de catégorisations",
             command=self.toggle_rule_management,
         )
-        self.rule_management_button.grid(row=1, column=1, sticky="w", padx=(10, 0), pady=(12, 0))
+        self.rule_management_button.grid(row=0, column=1, sticky="ew", padx=(0, 4), pady=2)
         self.category_analysis_button = ttk.Button(
-            learning_frame,
+            toggle_row,
             text="▶ Analyser les catégorisations",
             command=self.toggle_category_analysis,
         )
-        self.category_analysis_button.grid(row=1, column=2, sticky="w", padx=(10, 0), pady=(12, 0))
+        self.category_analysis_button.grid(row=0, column=2, sticky="ew", padx=(0, 4), pady=2)
         self.period_trigger_button = ttk.Button(
-            learning_frame,
+            toggle_row,
             text="▶ Critères des périodes",
             command=self.toggle_period_trigger,
         )
-        self.period_trigger_button.grid(row=1, column=3, sticky="w", padx=(10, 0), pady=(12, 0))
+        self.period_trigger_button.grid(row=1, column=0, sticky="ew", padx=(0, 4), pady=2)
         self.category_budget_management_button = ttk.Button(
-            learning_frame,
+            toggle_row,
             text="▶ Gérer les budgets par catégories",
             command=self.toggle_category_budget_management,
         )
-        self.category_budget_management_button.grid(row=1, column=4, sticky="w", padx=(10, 0), pady=(12, 0))
+        self.category_budget_management_button.grid(row=1, column=1, sticky="ew", padx=(0, 4), pady=2)
 
         self.category_management_frame = ttk.LabelFrame(
             main,
             text="5. Gestion des catégories",
-            padding=14,
+            padding=8,
         )
         ttk.Label(
             self.category_management_frame,
@@ -1426,9 +1432,9 @@ class BudgetApp(tk.Tk):
             self.category_management_frame,
             textvariable=self.managed_category_var,
             state="normal",
-            width=28,
+            width=20,
         )
-        self.managed_category_combo.grid(row=0, column=1, sticky="w", padx=10)
+        self.managed_category_combo.grid(row=0, column=1, sticky="w", padx=4)
         self.managed_category_combo.bind(
             "<<ComboboxSelected>>",
             lambda _event: self.on_managed_category_selected(),
@@ -1436,25 +1442,25 @@ class BudgetApp(tk.Tk):
         ttk.Label(
             self.category_management_frame,
             text="Sous-catégorie de",
-        ).grid(row=0, column=2, sticky="w", padx=(12, 0))
+        ).grid(row=0, column=2, sticky="w", padx=(4, 0))
         self.managed_parent_var = tk.StringVar(value="Aucune")
         self.managed_parent_combo = ttk.Combobox(
             self.category_management_frame,
             textvariable=self.managed_parent_var,
             state="normal",
-            width=28,
+            width=20,
         )
-        self.managed_parent_combo.grid(row=0, column=3, sticky="w", padx=10)
+        self.managed_parent_combo.grid(row=0, column=3, sticky="w", padx=4)
         ttk.Label(
             self.category_management_frame,
             text="Nouveau nom",
-        ).grid(row=0, column=4, sticky="w", padx=(12, 0))
+        ).grid(row=0, column=4, sticky="w", padx=(4, 0))
         self.managed_new_name_var = tk.StringVar()
         ttk.Entry(
             self.category_management_frame,
             textvariable=self.managed_new_name_var,
-            width=28,
-        ).grid(row=0, column=5, sticky="w", padx=10)
+            width=20,
+        ).grid(row=0, column=5, sticky="w", padx=4)
 
         ttk.Button(
             self.category_management_frame,
@@ -1465,17 +1471,17 @@ class BudgetApp(tk.Tk):
             self.category_management_frame,
             text="Créer / ranger",
             command=self.manage_category,
-        ).grid(row=1, column=1, sticky="w", padx=10, pady=(12, 0))
+        ).grid(row=1, column=1, sticky="w", padx=4, pady=(12, 0))
         ttk.Button(
             self.category_management_frame,
             text="Retirer du parent",
             command=self.remove_category_parent,
-        ).grid(row=1, column=2, sticky="w", padx=10, pady=(12, 0))
+        ).grid(row=1, column=2, sticky="w", padx=4, pady=(12, 0))
         ttk.Button(
             self.category_management_frame,
             text="Supprimer",
             command=self.delete_category,
-        ).grid(row=1, column=3, sticky="w", padx=10, pady=(12, 0))
+        ).grid(row=1, column=3, sticky="w", padx=4, pady=(12, 0))
 
         self.category_management_text = tk.Text(
             self.category_management_frame,
@@ -1495,7 +1501,7 @@ class BudgetApp(tk.Tk):
         self.rule_management_frame = ttk.LabelFrame(
             main,
             text="5. Règles de catégorisations",
-            padding=14,
+            padding=8,
         )
         ttk.Label(
             self.rule_management_frame,
@@ -1506,7 +1512,7 @@ class BudgetApp(tk.Tk):
             self.rule_management_frame,
             textvariable=self.rule_var,
             state="readonly",
-            width=62,
+            width=48,
         )
         self.rule_combo.grid(row=0, column=1, sticky="w", padx=10)
         ttk.Button(
@@ -1533,7 +1539,7 @@ class BudgetApp(tk.Tk):
         self.period_trigger_frame = ttk.LabelFrame(
             main,
             text="5. Critères des périodes",
-            padding=14,
+            padding=8,
         )
         ttk.Label(
             self.period_trigger_frame,
@@ -1596,7 +1602,7 @@ class BudgetApp(tk.Tk):
         self.budget_management_frame = ttk.LabelFrame(
             main,
             text="5. Gestion des budgets par catégories",
-            padding=14,
+            padding=8,
         )
         self.budget_category_var = tk.StringVar()
         self.budget_amount_var = tk.StringVar()
@@ -1661,7 +1667,7 @@ class BudgetApp(tk.Tk):
         self.category_analysis_frame = ttk.LabelFrame(
             main,
             text="6. Analyse des catégorisations",
-            padding=14,
+            padding=8,
         )
         ttk.Label(
             self.category_analysis_frame,
@@ -1750,7 +1756,7 @@ class BudgetApp(tk.Tk):
             pady=(12, 0),
         )
 
-        self.output_frame = ttk.LabelFrame(main, text="Résumé", padding=14)
+        self.output_frame = ttk.LabelFrame(main, text="Résumé", padding=8)
         self.output_frame.pack(fill="both", expand=True)
         self.summary = tk.Text(self.output_frame, height=14, wrap="word", state="disabled", font=("TkDefaultFont", 11))
         self.summary.pack(fill="both", expand=True)
