@@ -563,7 +563,11 @@ def assign_periods(
             "key": key,
             "start": start,
             "end": end,
-            "label": f"{start.strftime('%d/%m/%Y')} → {(end - timedelta(days=1)).strftime('%d/%m/%Y')}",
+            "label": (
+                f"{start.strftime('%d/%m/%Y')} → {(end - timedelta(days=1)).strftime('%d/%m/%Y')}"
+                # La dernière période va jusqu'à la dernière opération connue.
+                + (" (en cours)" if index == len(anchors) - 1 else "")
+            ),
         })
         for row in rows:
             row_date = row["date"].date()
@@ -2871,7 +2875,7 @@ class BudgetApp(tk.Tk):
             self.categories_budgets,
         )
         generated_at = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        period_start, period_end = self.month_var.get().split(" → ", 1)
+        period_start, period_end = self.month_var.get().removesuffix(" (en cours)").split(" → ", 1)
         period_name = (
             f"from-{period_start.replace('/', '-')}"
             f"_to-{period_end.replace('/', '-')}"
