@@ -1338,7 +1338,10 @@ class BudgetApp(tk.Tk):
         self.month_combo = ttk.Combobox(
             self.options_frame, textvariable=self.month_var, state="readonly", width=34
         )
-        self.month_combo.bind("<<ComboboxSelected>>", lambda _event: self.refresh())
+        self.month_combo.bind(
+            "<<ComboboxSelected>>",
+            lambda _event: (self.refresh(), self.refresh_unknown_operations()),
+        )
         self.month_combo.grid(row=0, column=1, sticky="w", padx=10)
         ttk.Button(self.options_frame, text="Actualiser", command=self.refresh).grid(
             row=0, column=2, padx=(20, 0)
@@ -1391,6 +1394,13 @@ class BudgetApp(tk.Tk):
             text="Catégoriser uniquement",
             command=self.categorize_one_operation,
         ).grid(row=0, column=5, sticky="w", padx=(4, 0))
+        self.unknown_period_only_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(
+            input_row,
+            text="Période sélectionnée uniquement",
+            variable=self.unknown_period_only_var,
+            command=self.refresh_unknown_operations,
+        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self.category_management_button = ttk.Button(
             toggle_row,
             text="▶ Gérer les catégories",
@@ -2215,11 +2225,14 @@ class BudgetApp(tk.Tk):
         self.refresh_period_trigger_menu()
 
     def refresh_unknown_operations(self) -> None:
+        period_key = self.current_period_key()
+        period_only = self.unknown_period_only_var.get()
         unknown = sorted(
             (
                 row
                 for row in self.rows
                 if row["category"] == UNKNOWN_CATEGORY
+                and (not period_only or row.get("period") == period_key)
             ),
             key=lambda row: (row["date"], row["label"], row["amount"]),
             reverse=True,
