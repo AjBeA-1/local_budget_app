@@ -1,0 +1,14 @@
+[
+  {
+    "nom": "Loyer",
+    "motif": "loyer"
+  },
+  {
+    "nom": "Virement vers CP",
+    "motif": "vir.*\\b(cp|perso)\\b"
+  },
+  {
+    "nom": "Electricité",
+    "motif": "edf|[ée]lectricit"
+  }
+]

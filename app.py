@@ -1216,6 +1216,141 @@ document.addEventListener("change", event => {{
 </main></body></html>"""
 
 
+DASHBOARD_FILE = Path(__file__).with_name("tableau_de_bord.json")
+# (nom affiché, groupe, section, autres noms de catégorie, motif sur le libellé)
+DASHBOARD_ITEMS = [
+    ("Loyer", "obligatoire", "regulier", [], r"\bloyer\b"),
+    ("Assurance (Habitation + 2 voitures)", "obligatoire", "regulier", ["Assurance"], ""),
+    ("Eau", "obligatoire", "regulier", [], ""),
+    ("Electricité", "obligatoire", "regulier", ["Électricité"], r"\bedf\b"),
+    ("Alimentation", "obligatoire", "consomme", ["Courses"], ""),
+    ("Essence", "obligatoire", "consomme", ["Carburants"], ""),
+    ("Santé (lunettes + médecin + pharmacie)", "obligatoire", "autres", ["Santé"], ""),
+    ("Abonnement téléphone et internet", "obligatoire", "regulier", ["Téléphone et internet"], ""),
+    ("Entretien voiture", "obligatoire", "autres", [], ""),
+    ("Investissement Bourse", "preferable", "regulier", ["Bourse"], ""),
+    ("Epargne de précaution", "preferable", "regulier", ["Épargne de précaution"], ""),
+    ("Ecole Eva", "preferable", "consomme", ["École Eva"], ""),
+    ("Ecole Lucas", "preferable", "autres", ["École Lucas"], ""),
+    ("Soins (coiffeur, complément alimentaire, shampoing…)", "preferable", "autres", ["Soins"], ""),
+    ("Habits (obligatoire + enfants)", "preferable", "autres", ["Habits"], ""),
+    ("Cadeaux anniversaire et Noel", "preferable", "autres", ["Cadeaux"], ""),
+    ("Voyage", "plaisir", "regulier", ["Voyages"], ""),
+    ("Sorties et restaurants", "plaisir", "autres", ["Restaurants"], ""),
+    ("Dépenses du quotidien (jouets, petit plaisir…)", "plaisir", "consomme", ["Dépenses du quotidien"], ""),
+    ("Argent de poche", "plaisir", "regulier", [], ""),
+    ("Maison (meuble, déco, brico, jardin…)", "plaisir", "autres", ["Maison"], ""),
+    ("Abonnement Netflix", "plaisir", "regulier", ["Netflix"], r"\bnetflix\b"),
+    ("Sport et loisirs", "plaisir", "autres", [], ""),
+]
+
+
+def load_dashboard_config() -> list[dict]:
+    """Réglages du tableau de bord (fichier modifiable à la main)."""
+    if not DASHBOARD_FILE.exists():
+        items = [
+            {"nom": n, "groupe": g, "section": s, "categories": [n, *c], "motif": m,
+             **({"debut": "2027-01", "solde_initial": 0} if s == "autres" else {})}
+            for n, g, s, c, m in DASHBOARD_ITEMS
+        ]
+        DASHBOARD_FILE.write_text(
+            json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    return json.loads(DASHBOARD_FILE.read_text(encoding="utf-8"))
+
+
+def build_dashboard(rows, period_key, hierarchy, budgets, items, current) -> str:
+    """Tableau de bord du mois : paiements, budgets et provisions."""
+    month = [row for row in rows if row.get("period") == period_key]
+    start = month[0]["period_start"]
+    reference = start + timedelta(days=15)  # tombe toujours dans le bon mois
+    names = ("janvier février mars avril mai juin juillet août "
+             "septembre octobre novembre décembre").split()
+    title = f"{names[reference.month - 1]} {reference.year}"
+    last = max(row["date"] for row in month)
+
+    def item_of(row):
+        """Poste d'une opération : un seul, pour ne rien compter deux fois."""
+        category, chain = row["category"], []
+        while category and category.casefold() not in chain:
+            chain.append(category.casefold())
+            category = hierarchy.get(category)
+        for level in chain:
+            for index, item in enumerate(items):
+                if level in [c.casefold() for c in item["categories"]]:
+                    return index
+        for index, item in enumerate(items):
+            if item["motif"] and re.search(item["motif"], row["label"], re.IGNORECASE):
+                return index
+        return None
+
+    paid, before = defaultdict(float), defaultdict(float)
+    for row in rows:
+        if row["amount"] >= 0:
+            continue
+        index = item_of(row)
+        if index is None:
+            continue
+        if row.get("period") == period_key:
+            paid[index] -= row["amount"]
+        elif "period_start" in row and row["period_start"] < start:
+            shifted = row["period_start"] + timedelta(days=15)
+            if f"{shifted:%Y-%m}" >= items[index].get("debut", "9999"):
+                before[index] -= row["amount"]
+
+    wanted = {k.casefold(): v for k, v in budgets.items()}
+    sections = {"regulier": "", "consomme": "", "autres": ""}
+    for index, item in enumerate(items):
+        budget = next((wanted[c.casefold()] for c in item["categories"]
+                       if c.casefold() in wanted), 0)
+        used, section = paid[index], item["section"]
+        name = f'<em class="{item["groupe"]}"></em>{html.escape(item["nom"])}'
+        target = euro(budget) if budget else "budget à définir"
+        if section == "regulier":
+            mark = "✓" if used else "○"
+            sections[section] += (f'<div class="line"><span>{mark} {name}</span>'
+                                  f'<span>{euro(used)} / {target}</span></div>')
+        elif section == "consomme":
+            ratio = used / budget if budget else 0
+            state = "over" if ratio > 1 else "near" if ratio > 0.8 else "ok"
+            sections[section] += (
+                f'<div class="line"><span>{name}</span><span>{euro(used)} / {target}</span></div>'
+                f'<div class="track"><b class="{state}" style="width:{min(ratio, 1) * 100:.0f}%"></b></div>')
+        elif used:
+            year, first = map(int, item["debut"].split("-"))
+            months = max((reference.year - year) * 12 + reference.month - first + 1, 0)
+            available = item["solde_initial"] + budget * months - before[index]
+            sections[section] += (f'<div class="line"><span>{name}</span>'
+                                  f'<span>{euro(used)} / {euro(available)}</span></div>')
+
+    unknown = sum(row["category"] == UNKNOWN_CATEGORY for row in month)
+    others = sections["autres"] or "<p>Aucune opération ce mois.</p>"
+    return f"""<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tableau de bord : {title}</title>
+<style>
+:root{{color-scheme:light dark;--bg:#f4f5f5;--card:#fff;--text:#1d2224;--soft:#667075;--line:#d8dcde}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#181b1c;--card:#222627;--text:#eceeee;--soft:#a0a8ab;--line:#3a4042}}}}
+body{{margin:0 auto;max-width:680px;padding:20px;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif}}
+section{{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}}
+h1,h2{{font-size:16px;margin:0 0 8px}}p{{color:var(--soft);margin:4px 0}}
+.line{{display:flex;justify-content:space-between;gap:10px;line-height:2}}
+.line span:last-child{{white-space:nowrap}}
+em{{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 7px 0 3px}}
+.obligatoire{{background:#d85a30}}.preferable{{background:#7f77dd}}.plaisir{{background:#1d9e75}}
+.track{{height:8px;border-radius:4px;background:var(--line);margin:2px 0 12px}}
+.track b{{display:block;height:100%;border-radius:4px}}
+.ok{{background:#1d9e75}}.near{{background:#ba7517}}.over{{background:#d85a30}}
+</style></head><body>
+<section><h1>Mois de {title}</h1>
+<p>Depuis le {start:%d/%m/%Y}. Données jusqu’au {last:%d/%m/%Y}. Opérations non classées : {unknown}.</p>
+<p><em class="obligatoire"></em>Obligatoire <em class="preferable"></em>Préférable <em class="plaisir"></em>Plaisir</p></section>
+<section><h2>Paiements réguliers</h2>{sections["regulier"]}</section>
+<section><h2>Budget consommé</h2>{sections["consomme"]}</section>
+<section><h2>Autres opérations</h2><p>Payé ce mois / provision disponible</p>{others}</section>
+</body></html>"""
+
+
 class BudgetApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
@@ -1351,6 +1486,11 @@ class BudgetApp(tk.Tk):
             text="Visualisation HTML",
             command=self.visualize_html,
         ).grid(row=0, column=3, padx=(10, 0))
+        ttk.Button(
+            self.options_frame,
+            text="Tableau de bord",
+            command=self.visualize_dashboard,
+        ).grid(row=0, column=4, padx=(10, 0))
 
         self.status = tk.StringVar(value="Chargement du dossier CSV par défaut…")
         ttk.Label(main, textvariable=self.status).pack(anchor="w", pady=(14, 8))
@@ -2869,6 +3009,28 @@ class BudgetApp(tk.Tk):
         self.summary.insert("1.0", "\n".join(lines))
         self.summary.configure(state="disabled")
         self.refresh_category_analysis()
+
+    def visualize_dashboard(self) -> None:
+        period_key = self.current_period_key()
+        if not self.rows or not period_key:
+            messagebox.showwarning("Aucune donnée", "Analysez un CSV et sélectionnez une période.")
+            return
+        path = self.import_directory / "tableau_de_bord.html"
+        try:
+            report = build_dashboard(
+                self.rows,
+                period_key,
+                self.learning.get("category_hierarchy", {}),
+                self.categories_budgets,
+                load_dashboard_config(),
+                self.month_var.get().endswith("(en cours)"),
+            )
+            path.write_text(report, encoding="utf-8")
+            subprocess.run(["open", str(path)], check=True, timeout=10)
+        except (OSError, ValueError, KeyError, TypeError, re.error, subprocess.SubprocessError) as exc:
+            messagebox.showerror("Tableau de bord impossible", str(exc))
+            return
+        self.status.set(f"Tableau de bord créé : {path}")
 
     def visualize_html(self) -> None:
         if not self.rows:

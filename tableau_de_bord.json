@@ -1,0 +1,245 @@
+[
+  {
+    "nom": "Loyer",
+    "groupe": "obligatoire",
+    "section": "regulier",
+    "categories": [
+      "Loyer"
+    ],
+    "motif": "\\bloyer\\b"
+  },
+  {
+    "nom": "Assurance (Habitation + 2 voitures)",
+    "groupe": "obligatoire",
+    "section": "regulier",
+    "categories": [
+      "Assurance (Habitation + 2 voitures)",
+      "Assurance"
+    ],
+    "motif": ""
+  },
+  {
+    "nom": "Eau",
+    "groupe": "obligatoire",
+    "section": "regulier",
+    "categories": [
+      "Eau"
+    ],
+    "motif": ""
+  },
+  {
+    "nom": "Electricité",
+    "groupe": "obligatoire",
+    "section": "regulier",
+    "categories": [
+      "Electricité",
+      "Électricité"
+    ],
+    "motif": "\\bedf\\b"
+  },
+  {
+    "nom": "Alimentation",
+    "groupe": "obligatoire",
+    "section": "consomme",
+    "categories": [
+      "Alimentation",
+      "Courses"
+    ],
+    "motif": ""
+  },
+  {
+    "nom": "Essence",
+    "groupe": "obligatoire",
+    "section": "consomme",
+    "categories": [
+      "Essence",
+      "Carburants"
+    ],
+    "motif": ""
+  },
+  {
+    "nom": "Santé (lunettes + médecin + pharmacie)",
+    "groupe": "obligatoire",
+    "section": "autres",
+    "categories": [
+      "Santé (lunettes + médecin + pharmacie)",
+      "Santé"
+    ],
+    "motif": "",
+    "debut": "2027-01",
+    "solde_initial": 0
+  },
+  {
+    "nom": "Abonnement téléphone et internet",
+    "groupe": "obligatoire",
+    "section": "regulier",
+    "categories": [
+      "Abonnement téléphone et internet",
+      "Téléphone et internet"
+    ],
+    "motif": ""
+  },
+  {
+    "nom": "Entretien voiture",
+    "groupe": "obligatoire",
+    "section": "autres",
+    "categories": [
+      "Entretien voiture"
+    ],
+    "motif": "",
+    "debut": "2027-01",
+    "solde_initial": 0
+  },
+  {
+    "nom": "Investissement Bourse",
+    "groupe": "preferable",
+    "section": "regulier",
+    "categories": [
+      "Investissement Bourse",
+      "Bourse"
+    ],
+    "motif": ""
+  },
+  {
+    "nom": "Epargne de précaution",
+    "groupe": "preferable",
+    "section": "regulier",
+    "categories": [
+      "Epargne de précaution",
+      "Épargne de précaution"
+    ],
+    "motif": ""
+  },
+  {
+    "nom": "Ecole Eva",
+    "groupe": "preferable",
+    "section": "consomme",
+    "categories": [
+      "Ecole Eva",
+      "École Eva"
+    ],
+    "motif": ""
+  },
+  {
+    "nom": "Ecole Lucas",
+    "groupe": "preferable",
+    "section": "autres",
+    "categories": [
+      "Ecole Lucas",
+      "École Lucas"
+    ],
+    "motif": "",
+    "debut": "2027-01",
+    "solde_initial": 0
+  },
+  {
+    "nom": "Soins (coiffeur, complément alimentaire, shampoing…)",
+    "groupe": "preferable",
+    "section": "autres",
+    "categories": [
+      "Soins (coiffeur, complément alimentaire, shampoing…)",
+      "Soins"
+    ],
+    "motif": "",
+    "debut": "2027-01",
+    "solde_initial": 0
+  },
+  {
+    "nom": "Habits (obligatoire + enfants)",
+    "groupe": "preferable",
+    "section": "autres",
+    "categories": [
+      "Habits (obligatoire + enfants)",
+      "Habits"
+    ],
+    "motif": "",
+    "debut": "2027-01",
+    "solde_initial": 0
+  },
+  {
+    "nom": "Cadeaux anniversaire et Noel",
+    "groupe": "preferable",
+    "section": "autres",
+    "categories": [
+      "Cadeaux anniversaire et Noel",
+      "Cadeaux"
+    ],
+    "motif": "",
+    "debut": "2027-01",
+    "solde_initial": 0
+  },
+  {
+    "nom": "Voyage",
+    "groupe": "plaisir",
+    "section": "regulier",
+    "categories": [
+      "Voyage",
+      "Voyages"
+    ],
+    "motif": ""
+  },
+  {
+    "nom": "Sorties et restaurants",
+    "groupe": "plaisir",
+    "section": "autres",
+    "categories": [
+      "Sorties et restaurants",
+      "Restaurants"
+    ],
+    "motif": "",
+    "debut": "2027-01",
+    "solde_initial": 0
+  },
+  {
+    "nom": "Dépenses du quotidien (jouets, petit plaisir…)",
+    "groupe": "plaisir",
+    "section": "consomme",
+    "categories": [
+      "Dépenses du quotidien (jouets, petit plaisir…)",
+      "Dépenses du quotidien"
+    ],
+    "motif": ""
+  },
+  {
+    "nom": "Argent de poche",
+    "groupe": "plaisir",
+    "section": "regulier",
+    "categories": [
+      "Argent de poche"
+    ],
+    "motif": ""
+  },
+  {
+    "nom": "Maison (meuble, déco, brico, jardin…)",
+    "groupe": "plaisir",
+    "section": "autres",
+    "categories": [
+      "Maison (meuble, déco, brico, jardin…)",
+      "Maison"
+    ],
+    "motif": "",
+    "debut": "2027-01",
+    "solde_initial": 0
+  },
+  {
+    "nom": "Abonnement Netflix",
+    "groupe": "plaisir",
+    "section": "regulier",
+    "categories": [
+      "Abonnement Netflix",
+      "Netflix"
+    ],
+    "motif": "\\bnetflix\\b"
+  },
+  {
+    "nom": "Sport et loisirs",
+    "groupe": "plaisir",
+    "section": "autres",
+    "categories": [
+      "Sport et loisirs"
+    ],
+    "motif": "",
+    "debut": "2027-01",
+    "solde_initial": 0
+  }
+]
