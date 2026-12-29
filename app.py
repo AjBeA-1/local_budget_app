@@ -1464,6 +1464,94 @@ em{{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 7px 0 3
 </body></html>"""
 
 
+BALANCE_FILE = Path(__file__).with_name("soldes.json")
+PR_POSTS = [("Entretien voiture", []), ("Santé (lunettes + médecin + pharmacie)", ["Santé"]),
+            ("Soins (coiffeur, complément alimentaire, shampoing…)", ["Soins"]),
+            ("Cadeaux anniversaire et Noel", ["Cadeaux"]), ("Sport et loisirs", [])]
+SAVING_POSTS = [("Assurance (Habitation + 2 voitures)", ["Assurance"]),
+                ("Epargne de précaution", ["Épargne de précaution"]),
+                ("Investissement Bourse", ["Bourse"]), ("Voyage", ["Voyages"])]
+
+
+def load_balance_config(default_date: str) -> dict:
+    if BALANCE_FILE.exists():
+        return json.loads(BALANCE_FILE.read_text(encoding="utf-8"))
+    posts = [{"nom": n, "compte": account, "categories": [n, *c], "depart": 0,
+              "date": default_date, "virement": 0}
+             for account, group in (("PR", PR_POSTS), ("Épargne", SAVING_POSTS))
+             for n, c in group]
+    return {"postes": posts, "mois": {}, "corrections": []}
+
+
+def compute_balances(rows, period_key, config, hierarchy) -> dict:
+    """Solde de chaque provision et enveloppe à la fin de la période choisie."""
+    month = [r for r in rows if r.get("period") == period_key]
+    start, end = month[0]["period_start"], month[0]["period_end"]
+    rows = [r for r in rows if r["date"].date() < end]
+
+    def matches(row, post):
+        category, seen = row["category"], set()
+        wanted = {c.casefold() for c in post["categories"]}
+        while category and category not in seen:
+            if category.casefold() in wanted:
+                return True
+            seen.add(category)
+            category = hierarchy.get(category)
+        return False
+
+    posts = [dict(p) for p in config["postes"]]
+    spaces = {r["space"] for r in rows if r["account"] == "N26" and r.get("space")
+              and r["space"].casefold() != "compte courant"}
+    known = {p["nom"] for p in posts if p["compte"] == "N26"}
+    first = f"{start:%Y-%m-%d}"
+    posts += [{"nom": n, "compte": "N26", "categories": [], "depart": 0, "date": first}
+              for n in sorted(spaces - known)]
+
+    funded = {}  # période -> date du premier virement reçu sur PR
+    for r in sorted(rows, key=lambda r: r["date"]):
+        if r["account"] == "PR" and r["internal"] and r["amount"] > 0 and r.get("period"):
+            funded.setdefault(r["period"], (r["date"].date(), r["period_start"]))
+
+    for post in posts:
+        since = datetime.strptime(post["date"], "%Y-%m-%d").date()
+        moves = []  # (date, montant signé, libellé)
+        for r in rows:
+            if post["compte"] == "N26":
+                if r["account"] == "N26" and r.get("space") == post["nom"]:
+                    moves.append((r["date"].date(), r["amount"], r["label"]))
+            elif post["compte"] == "PR":
+                if r["account"] == "PR" and not r["internal"] and matches(r, post):
+                    moves.append((r["date"].date(), r["amount"], r["label"]))
+            elif r["account"] == "CC" and r["amount"] < 0 and matches(r, post):
+                moves.append((r["date"].date(), -r["amount"], r["label"]))
+        if post["compte"] == "PR":
+            for day, period_start in funded.values():
+                reference = f"{period_start + timedelta(days=15):%Y-%m}"
+                share = config["mois"].get(reference, {}).get(post["nom"], post["virement"])
+                if share:
+                    moves.append((day, share, "Part du virement CC → PR"))
+        for fix in config["corrections"]:
+            if fix["nom"] == post["nom"]:
+                day = datetime.strptime(fix["date"], "%Y-%m-%d").date()
+                if day < end:
+                    moves.append((day, fix["montant"], "Correction manuelle"))
+        moves = sorted(m for m in moves if m[0] >= since)
+        current = [m for m in moves if m[0] >= start]
+        post["debut"] = post["depart"] + sum(m[1] for m in moves if m[0] < start)
+        post["entre"] = sum(m[1] for m in current if m[1] > 0)
+        post["paye"] = -sum(m[1] for m in current if m[1] < 0)
+        post["reste"] = post["debut"] + post["entre"] - post["paye"]
+        post["detail"] = current
+
+    provisions = [p for p in posts if p["compte"] == "PR"]
+    outside = [r for r in month if r["amount"] < 0 and not r["internal"] and (
+        (r["account"] == "CC" and any(matches(r, p) for p in provisions))
+        or (r["account"] == "PR" and not any(matches(r, p) for p in provisions)))]
+    balance = next((r["balance"] for r in sorted(rows, key=lambda r: r["date"], reverse=True)
+                    if r["account"] == "PR" and r.get("balance") is not None), None)
+    return {"posts": posts, "outside": outside, "balance": balance, "start": start}
+
+
 class BudgetApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
@@ -1691,6 +1779,8 @@ class BudgetApp(tk.Tk):
             command=self.toggle_internal_section,
         )
         self.internal_button.grid(row=1, column=2, sticky="ew", padx=(0, 4), pady=2)
+        self.balance_button = ttk.Button(toggle_row, text="▶ Soldes", command=self.toggle_balances)
+        self.balance_button.grid(row=2, column=0, sticky="ew", padx=(0, 4), pady=2)
 
         self.category_management_frame = ttk.LabelFrame(
             main,
@@ -2047,6 +2137,36 @@ class BudgetApp(tk.Tk):
         ttk.Button(self.internal_frame, text="Rétablir",
                    command=self.restore_internal).pack(anchor="e", pady=(8, 0))
         self.internal_options = {}
+
+        self.balance_frame = ttk.LabelFrame(main, text="Soldes de la période", padding=8)
+        self.balance_info = tk.StringVar()
+        ttk.Label(self.balance_frame, textvariable=self.balance_info).pack(anchor="w")
+        self.balance_tree = ttk.Treeview(
+            self.balance_frame, columns=("debut", "entre", "paye", "reste"), height=12)
+        self.balance_tree.heading("#0", text="Poste")
+        self.balance_tree.column("#0", width=380)
+        for column, title in zip(("debut", "entre", "paye", "reste"),
+                                 ("Début", "Entré", "Payé", "Reste")):
+            self.balance_tree.heading(column, text=title)
+            self.balance_tree.column(column, width=100, anchor="e")
+        self.balance_tree.pack(fill="x")
+        self.balance_tree.bind("<<TreeviewSelect>>", self.on_balance_selected)
+        editor = ttk.Frame(self.balance_frame)
+        editor.pack(fill="x", pady=(8, 0))
+        self.balance_vars = {}
+        for index, (key, title) in enumerate((
+                ("depart", "Montant de départ"), ("date", "Date (AAAA-MM-JJ)"),
+                ("virement", "Part mensuelle (PR)"), ("mois", "Part ce mois seulement"),
+                ("correction", "Correction (+/-)"))):
+            ttk.Label(editor, text=title).grid(row=0, column=index, sticky="w")
+            self.balance_vars[key] = tk.StringVar()
+            ttk.Entry(editor, textvariable=self.balance_vars[key], width=16).grid(
+                row=1, column=index, sticky="w", padx=(0, 6))
+        ttk.Button(editor, text="Enregistrer", command=self.save_balance).grid(row=1, column=5)
+        ttk.Button(editor, text="Masquer / Rétablir l’enveloppe",
+                   command=self.toggle_envelope).grid(row=2, column=0, columnspan=3,
+                                                      sticky="w", pady=(8, 0))
+        self.balance_posts = {}
 
         self.output_frame = ttk.LabelFrame(main, text="Résumé", padding=8)
         self.output_frame.pack(fill="both", expand=True)
@@ -2469,6 +2589,7 @@ class BudgetApp(tk.Tk):
                 "account": source.get("__account", "?"),
                 "space": source.get("__space", ""),
                 "type": source.get("Type", ""),
+                "balance": parse_amount(source.get("Solde (2)", "")),
                 "internal": bool(source.get("__internal")),
                 "reason": "automatique (N26)" if source.get("__internal") else "",
             })
@@ -2573,6 +2694,128 @@ class BudgetApp(tk.Tk):
                 "Virement apparié", "Rétablir aussi l’autre côté du virement ?"):
             rows += partners
         self.set_internal(rows, False)
+
+    def toggle_balances(self) -> None:
+        if self.balance_frame.winfo_ismapped():
+            self.balance_frame.pack_forget()
+            self.balance_button.configure(text="▶ Soldes")
+        else:
+            self.balance_frame.pack(before=self.output_frame, fill="x", pady=(0, 14))
+            self.balance_button.configure(text="▼ Soldes")
+            self.refresh_balances()
+
+    def refresh_balances(self) -> None:
+        tree = self.balance_tree
+        tree.delete(*tree.get_children())
+        self.balance_posts = {}
+        period_key = self.current_period_key()
+        if not period_key:
+            return
+        try:
+            config = load_balance_config(period_key)
+            if not BALANCE_FILE.exists():
+                BALANCE_FILE.write_text(json.dumps(config, ensure_ascii=False, indent=2),
+                                        encoding="utf-8")
+            data = compute_balances(self.rows + self.internal_rows, period_key, config,
+                                    self.learning.get("category_hierarchy", {}))
+        except (OSError, ValueError, KeyError, IndexError) as exc:
+            self.balance_info.set(f"Soldes indisponibles : {exc}")
+            return
+        for account, title in (("PR", "Provisions PR"), ("N26", "Enveloppes N26"),
+                               ("Épargne", "Épargne")):
+            posts = [p for p in data["posts"] if p["compte"] == account
+                     and not (account == "N26" and p["nom"] in config.get("masques", []))]
+            parent = tree.insert("", "end", text=f"{title} (total)", open=True, values=[
+                euro(sum(p[k] for p in posts)) for k in ("debut", "entre", "paye", "reste")])
+            for post in posts:
+                item = tree.insert(parent, "end", text=post["nom"], values=[
+                    euro(post[k]) for k in ("debut", "entre", "paye", "reste")])
+                self.balance_posts[item] = post
+                for day, amount, label in post["detail"]:
+                    tree.insert(item, "end", text=f"{day:%d/%m}  {label}", values=(
+                        "", euro(amount) if amount > 0 else "",
+                        euro(-amount) if amount < 0 else "", ""))
+        hidden = [p for p in data["posts"]
+                  if p["compte"] == "N26" and p["nom"] in config.get("masques", [])]
+        if hidden:
+            parent = tree.insert("", "end", text=f"Enveloppes masquées ({len(hidden)})")
+            for post in hidden:
+                item = tree.insert(parent, "end", text=post["nom"], values=[
+                    euro(post[k]) for k in ("debut", "entre", "paye", "reste")])
+                self.balance_posts[item] = post
+        if data["outside"]:
+            parent = tree.insert("", "end", text="Hors provisions (payé du CC ou non rattaché)")
+            for r in data["outside"]:
+                tree.insert(parent, "end", text=f"{tag(r)}{r['label']}",
+                            values=("", "", euro(-r["amount"]), ""))
+        total = sum(p["reste"] for p in data["posts"] if p["compte"] == "PR")
+        latest = self.month_var.get().endswith("(en cours)")
+        if latest and data["balance"] is not None:
+            self.balance_info.set(f"Solde PR selon le CSV : {euro(data['balance'])} · "
+                                  f"non réparti : {euro(data['balance'] - total)}")
+        else:
+            self.balance_info.set(f"Total des provisions PR : {euro(total)}")
+
+    def on_balance_selected(self, event=None) -> None:
+        post = self.balance_posts.get(self.balance_tree.focus())
+        if post:
+            self.balance_vars["depart"].set(str(post["depart"]))
+            self.balance_vars["date"].set(post["date"])
+            self.balance_vars["virement"].set(str(post.get("virement", 0)))
+            self.balance_vars["mois"].set("")
+            self.balance_vars["correction"].set("")
+
+    def toggle_envelope(self) -> None:
+        post = self.balance_posts.get(self.balance_tree.focus())
+        if not post or post["compte"] != "N26":
+            messagebox.showwarning("Enveloppe manquante", "Sélectionnez une enveloppe N26.")
+            return
+        try:
+            config = load_balance_config(self.current_period_key())
+            hidden = set(config.get("masques", []))
+            hidden ^= {post["nom"]}  # masque, ou rétablit si déjà masquée
+            config["masques"] = sorted(hidden)
+            BALANCE_FILE.write_text(json.dumps(config, ensure_ascii=False, indent=2),
+                                    encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Enregistrement impossible", str(exc))
+            return
+        self.refresh_balances()
+
+    def save_balance(self) -> None:
+        post = self.balance_posts.get(self.balance_tree.focus())
+        if not post:
+            messagebox.showwarning("Poste manquant", "Sélectionnez un poste (pas un total).")
+            return
+        values = {key: var.get().strip() for key, var in self.balance_vars.items()}
+        try:
+            start = self.current_period_key()
+            config = load_balance_config(start)
+            datetime.strptime(values["date"], "%Y-%m-%d")
+            saved = next((p for p in config["postes"] if p["nom"] == post["nom"]
+                          and p["compte"] == post["compte"]), None)
+            if saved is None:
+                saved = {"nom": post["nom"], "compte": post["compte"], "categories": []}
+                config["postes"].append(saved)
+            saved["depart"] = parse_amount(values["depart"]) or 0
+            saved["date"] = values["date"]
+            saved["virement"] = parse_amount(values["virement"]) or 0
+            reference = datetime.strptime(start, "%Y-%m-%d") + timedelta(days=15)
+            if values["mois"]:
+                month = config["mois"].setdefault(f"{reference:%Y-%m}", {})
+                month[post["nom"]] = parse_amount(values["mois"]) or 0
+            fix = parse_amount(values["correction"]) if values["correction"] else 0
+            if fix:
+                last = max(r["date"] for r in self.rows + self.internal_rows
+                           if r.get("period") == start)
+                config["corrections"].append(
+                    {"nom": post["nom"], "date": f"{last:%Y-%m-%d}", "montant": fix})
+            BALANCE_FILE.write_text(json.dumps(config, ensure_ascii=False, indent=2),
+                                    encoding="utf-8")
+        except (OSError, ValueError, TypeError) as exc:
+            messagebox.showerror("Enregistrement impossible", str(exc))
+            return
+        self.refresh_balances()
 
     def refresh_unknown_operations(self) -> None:
         period_key = self.current_period_key()
@@ -3186,6 +3429,7 @@ class BudgetApp(tk.Tk):
         if not period_key:
             return
         self.refresh_internal()
+        self.refresh_balances()
         selected = [row for row in self.rows if row.get("period") == period_key]
         income = sum(row["amount"] for row in selected if row["amount"] > 0)
         expenses = sum(-row["amount"] for row in selected if row["amount"] < 0)

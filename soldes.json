@@ -1,0 +1,108 @@
+{
+  "postes": [
+    {
+      "nom": "Entretien voiture",
+      "compte": "PR",
+      "categories": [
+        "Entretien voiture"
+      ],
+      "depart": 0,
+      "date": "2026-12-24",
+      "virement": 0
+    },
+    {
+      "nom": "Santé (lunettes + médecin + pharmacie)",
+      "compte": "PR",
+      "categories": [
+        "Santé (lunettes + médecin + pharmacie)",
+        "Santé"
+      ],
+      "depart": 0,
+      "date": "2026-12-24",
+      "virement": 0
+    },
+    {
+      "nom": "Soins (coiffeur, complément alimentaire, shampoing…)",
+      "compte": "PR",
+      "categories": [
+        "Soins (coiffeur, complément alimentaire, shampoing…)",
+        "Soins"
+      ],
+      "depart": 0,
+      "date": "2026-12-24",
+      "virement": 0
+    },
+    {
+      "nom": "Cadeaux anniversaire et Noel",
+      "compte": "PR",
+      "categories": [
+        "Cadeaux anniversaire et Noel",
+        "Cadeaux"
+      ],
+      "depart": 0,
+      "date": "2026-12-24",
+      "virement": 0
+    },
+    {
+      "nom": "Sport et loisirs",
+      "compte": "PR",
+      "categories": [
+        "Sport et loisirs"
+      ],
+      "depart": 0,
+      "date": "2026-12-24",
+      "virement": 0
+    },
+    {
+      "nom": "Assurance (Habitation + 2 voitures)",
+      "compte": "Épargne",
+      "categories": [
+        "Assurance (Habitation + 2 voitures)",
+        "Assurance"
+      ],
+      "depart": 0,
+      "date": "2026-12-24",
+      "virement": 0
+    },
+    {
+      "nom": "Epargne de précaution",
+      "compte": "Épargne",
+      "categories": [
+        "Epargne de précaution",
+        "Épargne de précaution"
+      ],
+      "depart": 0,
+      "date": "2026-12-24",
+      "virement": 0
+    },
+    {
+      "nom": "Investissement Bourse",
+      "compte": "Épargne",
+      "categories": [
+        "Investissement Bourse",
+        "Bourse"
+      ],
+      "depart": 0,
+      "date": "2026-12-24",
+      "virement": 0
+    },
+    {
+      "nom": "Voyage",
+      "compte": "Épargne",
+      "categories": [
+        "Voyage",
+        "Voyages"
+      ],
+      "depart": 0,
+      "date": "2026-12-24",
+      "virement": 0
+    }
+  ],
+  "mois": {},
+  "corrections": [],
+  "masques": [
+    "Activites",
+    "Entretien voitures",
+    "Lunettes"
+  ]
+}
