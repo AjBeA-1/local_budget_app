@@ -888,6 +888,55 @@ def read_csv(path: Path, encoding: str = "utf-8-sig") -> tuple[list[str], list[d
         return headers, rows
 
 
+ACCOUNT_SUFFIXES = {"626": "CC", "225": "PR"}
+N26_HEADERS = {"booking date", "amount (eur)", "partner name", "payee"}
+LABEL_PATTERNS = ("libellé suggéré", "libelle suggere", "label", "description",
+                  "tiers", "libellé", "libelle", "partner name", "payee")
+
+
+def detect_account(headers: list[str], row: dict[str, str], filename: str) -> str:
+    """Compte d'origine : numéro de compte, sinon format N26, sinon nom du fichier."""
+    for header in headers:
+        lower = header.casefold()
+        if "partner" in lower or not any(
+            word in lower for word in ("num", "compte", "account", "iban")
+        ):
+            continue
+        digits = re.sub(r"\D", "", row.get(header, ""))
+        for suffix, name in ACCOUNT_SUFFIXES.items():
+            if digits.endswith(suffix):
+                return name
+    if N26_HEADERS & {header.casefold() for header in headers}:
+        return "N26"
+    for suffix, name in ACCOUNT_SUFFIXES.items():
+        if re.search(suffix + r"(?!\d)", filename):
+            return name
+    return "?"
+
+
+def normalize_row(headers: list[str], row: dict[str, str], filename: str) -> None:
+    """Ajoute des champs communs, quelles que soient les colonnes de la banque."""
+    found = {
+        "__date": ("date opération", "date op", "booking date", "date", "value"),
+        "__amount": ("montant", "amount", "somme", "valeur"),
+        "__category": ("catég", "categ", "category"),
+    }
+    for key, patterns in found.items():
+        row[key] = row.get(detect_column(headers, patterns), "")
+    row["__label"] = next(
+        (row[column] for column in (
+            detect_column(headers, (pattern,))
+            for pattern in LABEL_PATTERNS + ("payment reference",)
+        ) if column and row.get(column)),
+        "",
+    )
+    row["__account"] = detect_account(headers, row, filename)
+
+
+def tag(row: dict) -> str:
+    return f"[{row.get('account', '?')}] "
+
+
 def read_csv_directory(
     directory: Path,
     encoding: str = "utf-8-sig",
@@ -922,7 +971,9 @@ def read_csv_directory(
             errors.append(f"{csv_path.name} : aucune opération trouvée")
             continue
         for row in file_rows:
-            signature = operation_signature(row, file_headers)
+            normalize_row(file_headers, row, csv_path.name)
+            signature = operation_signature(row, file_headers) + (
+                row["__account"], normalize_label(row["__label"]))
             if signature in seen_signatures:
                 duplicate_count += 1
                 continue
@@ -2200,7 +2251,7 @@ class BudgetApp(tk.Tk):
                 text=(
                     f'{row["date"].strftime("%d/%m/%Y")}  '
                     f'{euro(row["amount"])}  '
-                    f'{row["label"]}'
+                    f'{tag(row)}{row["label"]}'
                 ),
                 variable=variable,
                 command=lambda key=operation_key, var=variable:
@@ -2310,14 +2361,15 @@ class BudgetApp(tk.Tk):
 
         parsed = []
         for index, source in enumerate(self.source_rows, start=1):
-            date = parse_date(source.get(date_key, ""))
-            amount = parse_amount(source.get(amount_key, ""))
+            date = parse_date(source.get(date_key) or source.get("__date", ""))
+            amount = parse_amount(source.get(amount_key) or source.get("__amount", ""))
             if date is None or amount is None:
                 continue
-            label = source.get(label_key, "") if label_key else f"Opération {index}"
+            label = (source.get(label_key) or source.get("__label")
+                     or f"Opération {index}")
             category = categorize(
                 label,
-                source.get(category_key, "") if category_key else "",
+                source.get(category_key) or source.get("__category", ""),
                 self.learning,
                 amount,
                 date,
@@ -2327,6 +2379,7 @@ class BudgetApp(tk.Tk):
                 "amount": amount,
                 "label": label,
                 "category": category,
+                "account": source.get("__account", "?"),
             })
 
         if not parsed:
@@ -2659,7 +2712,7 @@ class BudgetApp(tk.Tk):
         lines = [
             f'{row["date"].strftime("%d/%m/%Y")}  '
             f'{euro(row["amount"])}  '
-            f'{row["label"]}'
+            f'{tag(row)}{row["label"]}'
             for row in operations
         ]
         self.category_analysis_text.configure(state="normal")
@@ -2806,7 +2859,7 @@ class BudgetApp(tk.Tk):
         return (
             f'{row["date"].strftime("%d/%m/%Y")}  '
             f'{euro(row["amount"])}  '
-            f'{row["label"]}'
+            f'{tag(row)}{row["label"]}'
         )
 
     def learn_category(self) -> None:
@@ -2999,7 +3052,7 @@ class BudgetApp(tk.Tk):
         )
         lines.extend(["", "Revenus détaillés :"])
         lines.extend(
-            f"  • {row['date'].strftime('%d/%m/%Y')} — {row['label']} — {euro(row['amount'])}"
+            f"  • {row['date'].strftime('%d/%m/%Y')} — {tag(row)}{row['label']} — {euro(row['amount'])}"
             for row in income_rows
         )
         if not income_rows:
