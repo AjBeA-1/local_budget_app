@@ -624,10 +624,38 @@ def load_learning() -> dict[str, dict[str, str]]:
 
 def save_learning(learning: dict[str, dict[str, str]]) -> None:
     """Sauvegarde les catégories apprises sur cet appareil."""
+    merged = {**read_learning_file(), **learning}
     LEARNING_FILE.write_text(
-        json.dumps(learning, ensure_ascii=False, indent=2),
+        json.dumps(merged, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+
+
+INTERNAL_CATEGORY = "Mouvement interne"
+
+
+def read_learning_file() -> dict:
+    try:
+        return json.loads(LEARNING_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def internal_key(row: dict) -> str:
+    return row["account"] + "|" + operation_exclusion_key(
+        row["date"], row["amount"], row["label"])
+
+
+def apply_internal_choices(rows: list[dict], data: dict) -> None:
+    """Les choix manuels passent avant les règles automatiques."""
+    operations = data.get("internal_operations", {})
+    labels = set(data.get("internal_labels", []))
+    for row in rows:
+        key = internal_key(row)
+        if key in operations:
+            row["internal"], row["reason"] = operations[key], "manuel"
+        elif normalize_label(row["label"]) in labels:
+            row["internal"], row["reason"] = True, "règle sur le libellé"
 
 
 def remove_category(learning: dict, category: str) -> dict:
@@ -954,6 +982,8 @@ def mark_account_transfers(rows: list[dict]) -> None:
                     and round(received["amount"] + out["amount"], 2) == 0
                     and abs((received["date"] - out["date"]).days) <= 3):
                 out["internal"] = received["internal"] = True
+                out["reason"] = received["reason"] = "automatique (paire)"
+                out["partner"], received["partner"] = received, out
                 break
 
 
@@ -1655,6 +1685,12 @@ class BudgetApp(tk.Tk):
             command=self.toggle_category_budget_management,
         )
         self.category_budget_management_button.grid(row=1, column=1, sticky="ew", padx=(0, 4), pady=2)
+        self.internal_button = ttk.Button(
+            toggle_row,
+            text="▶ Mouvements internes",
+            command=self.toggle_internal_section,
+        )
+        self.internal_button.grid(row=1, column=2, sticky="ew", padx=(0, 4), pady=2)
 
         self.category_management_frame = ttk.LabelFrame(
             main,
@@ -1978,6 +2014,11 @@ class BudgetApp(tk.Tk):
             text="Exclure l'opération",
             command=self.exclude_operation,
         ).grid(row=3, column=2, sticky="w", padx=(10, 0), pady=(12, 0))
+        ttk.Button(
+            self.category_analysis_frame,
+            text=INTERNAL_CATEGORY,
+            command=self.mark_analysis_internal,
+        ).grid(row=3, column=3, sticky="w", padx=(10, 0), pady=(12, 0))
 
         self.category_analysis_text = tk.Text(
             self.category_analysis_frame,
@@ -1993,6 +2034,19 @@ class BudgetApp(tk.Tk):
             sticky="nsew",
             pady=(12, 0),
         )
+
+        self.internal_frame = ttk.LabelFrame(
+            main, text="Mouvements internes de la période", padding=8)
+        columns = ("Date", "Montant", "Compte", "Libellé", "Raison")
+        self.internal_tree = ttk.Treeview(
+            self.internal_frame, columns=columns, show="headings", height=7)
+        for column, width in zip(columns, (90, 90, 110, 260, 160)):
+            self.internal_tree.heading(column, text=column)
+            self.internal_tree.column(column, width=width)
+        self.internal_tree.pack(fill="x")
+        ttk.Button(self.internal_frame, text="Rétablir",
+                   command=self.restore_internal).pack(anchor="e", pady=(8, 0))
+        self.internal_options = {}
 
         self.output_frame = ttk.LabelFrame(main, text="Résumé", padding=8)
         self.output_frame.pack(fill="both", expand=True)
@@ -2416,12 +2470,14 @@ class BudgetApp(tk.Tk):
                 "space": source.get("__space", ""),
                 "type": source.get("Type", ""),
                 "internal": bool(source.get("__internal")),
+                "reason": "automatique (N26)" if source.get("__internal") else "",
             })
 
         if not parsed:
             messagebox.showerror("Aucune ligne valide", "Aucune ligne n’a pu être interprétée. Vérifiez les formats de date et montant.")
             return
         mark_account_transfers(parsed)
+        apply_internal_choices(parsed, read_learning_file())
         try:
             periods = assign_periods(
                 parsed,
@@ -2456,6 +2512,68 @@ class BudgetApp(tk.Tk):
         self.refresh_category_choices()
         self.refresh_period_trigger_menu()
 
+    def set_internal(self, rows: list[dict], internal: bool, rule: bool = False) -> None:
+        try:
+            data = read_learning_file()
+            operations = data.get("internal_operations", {})
+            labels = set(data.get("internal_labels", []))
+            for row in rows:
+                if rule:
+                    labels.add(normalize_label(row["label"]))
+                    operations.pop(internal_key(row), None)
+                else:
+                    operations[internal_key(row)] = internal
+            save_learning({"internal_operations": operations,
+                           "internal_labels": sorted(labels)})
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Sauvegarde impossible", str(exc))
+            return
+        month = self.month_var.get()
+        self.learn_category_var.set("")
+        self.analyze()
+        if month in self.period_labels.values():
+            self.month_var.set(month)
+            self.refresh()
+            self.refresh_unknown_operations()
+
+    def mark_analysis_internal(self) -> None:
+        row = self.category_operation_options.get(self.category_operation_var.get())
+        if row is not None:
+            self.set_internal([row], True)
+
+    def toggle_internal_section(self) -> None:
+        if self.internal_frame.winfo_ismapped():
+            self.internal_frame.pack_forget()
+            self.internal_button.configure(text="▶ Mouvements internes")
+        else:
+            self.internal_frame.pack(before=self.output_frame, fill="x", pady=(0, 14))
+            self.internal_button.configure(text="▼ Mouvements internes")
+            self.refresh_internal()
+
+    def refresh_internal(self) -> None:
+        self.internal_tree.delete(*self.internal_tree.get_children())
+        self.internal_options = {}
+        period_key = self.current_period_key()
+        for row in sorted(self.internal_rows, key=lambda r: r["date"], reverse=True):
+            if row.get("period") != period_key:
+                continue
+            item = self.internal_tree.insert("", "end", values=(
+                row["date"].strftime("%d/%m/%Y"), euro(row["amount"]),
+                tag(row).strip(), row["label"], row.get("reason", "")))
+            self.internal_options[item] = row
+
+    def restore_internal(self) -> None:
+        rows = [self.internal_options[i] for i in self.internal_tree.selection()]
+        if not rows:
+            messagebox.showwarning("Opération manquante", "Sélectionnez une opération à rétablir.")
+            return
+        partners = [r["partner"] for r in rows
+                    if r.get("partner") and r["partner"]["internal"] and r["partner"] not in rows]
+        if partners and messagebox.askyesno(
+                "Virement apparié", "Rétablir aussi l’autre côté du virement ?"):
+            rows += partners
+        self.set_internal(rows, False)
+
     def refresh_unknown_operations(self) -> None:
         period_key = self.current_period_key()
         period_only = self.unknown_period_only_var.get()
@@ -2482,7 +2600,7 @@ class BudgetApp(tk.Tk):
 
     def refresh_category_choices(self) -> None:
         self.category_choices = get_all_categories(self.learning, self.rows)
-        self.learn_category_combo["values"] = self.category_choices
+        self.learn_category_combo["values"] = [INTERNAL_CATEGORY, *self.category_choices]
         self.refresh_category_management()
 
     def refresh_rule_management(self) -> None:
@@ -2917,6 +3035,9 @@ class BudgetApp(tk.Tk):
                 "Choisissez une opération inconnue et saisissez une catégorie.",
             )
             return
+        if category.casefold() == INTERNAL_CATEGORY.casefold():
+            self.set_internal([selected], True, rule=True)
+            return
 
         normalized = normalize_label(label)
         merchant = merchant_key(label)
@@ -2994,6 +3115,9 @@ class BudgetApp(tk.Tk):
                 "Saisissez une catégorie.",
             )
             return
+        if category.casefold() == INTERNAL_CATEGORY.casefold():
+            self.set_internal([selected], True, rule=False)
+            return
 
         selected["category"] = category
         operation_key = operation_category_key(
@@ -3061,6 +3185,7 @@ class BudgetApp(tk.Tk):
         )
         if not period_key:
             return
+        self.refresh_internal()
         selected = [row for row in self.rows if row.get("period") == period_key]
         income = sum(row["amount"] for row in selected if row["amount"] > 0)
         expenses = sum(-row["amount"] for row in selected if row["amount"] < 0)
