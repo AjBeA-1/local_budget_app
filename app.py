@@ -532,6 +532,7 @@ def period_trigger_matches(
         row
         for row in rows
         if row["amount"] > settings["minimum_amount"]
+        and not row.get("internal")
         and settings["day_start"] <= row["date"].day <= settings["day_end"]
     ]
 
@@ -917,8 +918,8 @@ def detect_account(headers: list[str], row: dict[str, str], filename: str) -> st
 def normalize_row(headers: list[str], row: dict[str, str], filename: str) -> None:
     """Ajoute des champs communs, quelles que soient les colonnes de la banque."""
     found = {
-        "__date": ("date opération", "date op", "booking date", "date", "value"),
-        "__amount": ("montant", "amount", "somme", "valeur"),
+        "__date": ("date opération", "date op", "booking date", "date"),
+        "__amount": ("montant", "amount (eur)", "amount", "somme", "solde"),
         "__category": ("catég", "categ", "category"),
     }
     for key, patterns in found.items():
@@ -931,10 +932,35 @@ def normalize_row(headers: list[str], row: dict[str, str], filename: str) -> Non
         "",
     )
     row["__account"] = detect_account(headers, row, filename)
+    row["__space"] = row["__internal"] = ""
+    if row["__account"] == "N26":
+        row["__space"] = row.get("Account Name", "")
+        if "transfer" in row.get("Type", "").casefold() and not row.get("Partner Iban"):
+            row["__internal"] = "1"
+
+
+def mark_account_transfers(rows: list[dict]) -> None:
+    """Virement d'un compte à l'autre : même montant opposé à 3 jours près."""
+    def transfer(row):
+        return re.search(r"\bvir|virement|transfer", f'{row["label"]} {row["type"]}', re.IGNORECASE)
+
+    incoming = [r for r in rows if r["amount"] > 0 and not r["internal"] and transfer(r)]
+    for out in sorted(rows, key=lambda r: r["date"]):
+        if out["amount"] >= 0 or out["internal"] or not transfer(out):
+            continue
+        for received in incoming:
+            if (not received["internal"] and received["account"] != out["account"]
+                    and "?" not in (received["account"], out["account"])
+                    and round(received["amount"] + out["amount"], 2) == 0
+                    and abs((received["date"] - out["date"]).days) <= 3):
+                out["internal"] = received["internal"] = True
+                break
 
 
 def tag(row: dict) -> str:
-    return f"[{row.get('account', '?')}] "
+    space = row.get("space", "")
+    detail = f" · {space}" if space and space.casefold() != "compte courant" else ""
+    return f"[{row.get('account', '?')}{detail}] "
 
 
 def read_csv_directory(
@@ -973,7 +999,8 @@ def read_csv_directory(
         for row in file_rows:
             normalize_row(file_headers, row, csv_path.name)
             signature = operation_signature(row, file_headers) + (
-                row["__account"], normalize_label(row["__label"]))
+                row["__account"], normalize_label(row["__label"]),
+                row["__space"], normalize_label(row.get("Payment Reference", "")))
             if signature in seen_signatures:
                 duplicate_count += 1
                 continue
@@ -1339,6 +1366,10 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current) -> str
         if row["amount"] >= 0:
             continue
         index = item_of(row)
+        if row.get("internal"):
+            index = next((i for i, item in enumerate(items)
+                          if item["section"] == "regulier" and (
+                              i == index or item["nom"].casefold() in row["label"].casefold())), None)
         if index is None:
             continue
         if row.get("period") == period_key:
@@ -1373,7 +1404,8 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current) -> str
             sections[section] += (f'<div class="line"><span>{name}</span>'
                                   f'<span>{euro(used)} / {euro(available)}</span></div>')
 
-    unknown = sum(row["category"] == UNKNOWN_CATEGORY for row in month)
+    unknown = sum(row["category"] == UNKNOWN_CATEGORY and not row.get("internal")
+                  for row in month)
     others = sections["autres"] or "<p>Aucune opération ce mois.</p>"
     return f"""<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
@@ -1409,6 +1441,7 @@ class BudgetApp(tk.Tk):
         self.geometry("1225x792")
         self.minsize(780, 600)
         self.rows: list[dict] = []
+        self.internal_rows: list[dict] = []
         self.source_rows: list[dict[str, str]] = []
         self.headers: list[str] = []
         self.current_month = ""
@@ -2361,8 +2394,8 @@ class BudgetApp(tk.Tk):
 
         parsed = []
         for index, source in enumerate(self.source_rows, start=1):
-            date = parse_date(source.get(date_key) or source.get("__date", ""))
-            amount = parse_amount(source.get(amount_key) or source.get("__amount", ""))
+            date = parse_date(source.get("__date") or source.get(date_key, ""))
+            amount = parse_amount(source.get("__amount") or source.get(amount_key, ""))
             if date is None or amount is None:
                 continue
             label = (source.get(label_key) or source.get("__label")
@@ -2380,11 +2413,15 @@ class BudgetApp(tk.Tk):
                 "label": label,
                 "category": category,
                 "account": source.get("__account", "?"),
+                "space": source.get("__space", ""),
+                "type": source.get("Type", ""),
+                "internal": bool(source.get("__internal")),
             })
 
         if not parsed:
             messagebox.showerror("Aucune ligne valide", "Aucune ligne n’a pu être interprétée. Vérifiez les formats de date et montant.")
             return
+        mark_account_transfers(parsed)
         try:
             periods = assign_periods(
                 parsed,
@@ -2400,7 +2437,8 @@ class BudgetApp(tk.Tk):
                     row["period_start"] = period["start"]
                     row["period_end"] = period["end"]
 
-        self.rows = parsed
+        self.internal_rows = [row for row in parsed if row["internal"]]
+        self.rows = [row for row in parsed if not row["internal"]]
         apply_category_hierarchy(
             self.rows,
             self.learning.get("category_hierarchy", {}),
@@ -2410,7 +2448,8 @@ class BudgetApp(tk.Tk):
         self.month_combo["values"] = labels
         self.month_var.set(labels[0])
         self.status.set(
-            f"{len(parsed)} opérations valides sur {len(periods)} périodes."
+            f"{len(self.rows)} opérations sur {len(periods)} périodes, "
+            f"{len(self.internal_rows)} mouvements internes exclus."
         )
         self.refresh()
         self.refresh_unknown_operations()
@@ -3071,7 +3110,7 @@ class BudgetApp(tk.Tk):
         path = self.import_directory / "tableau_de_bord.html"
         try:
             report = build_dashboard(
-                self.rows,
+                self.rows + self.internal_rows,
                 period_key,
                 self.learning.get("category_hierarchy", {}),
                 self.categories_budgets,
