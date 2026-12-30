@@ -1370,25 +1370,33 @@ def first_word(name: str) -> str:
     return re.split(r"\W+", name.casefold().strip())[0]
 
 
-def tiles_html(regular, current) -> str:
-    """Paiements réguliers en tuiles : payés d'abord, puis le reste."""
-    done = [r for r in regular if r[2]]
-    todo = [r for r in regular if not r[2]]
-    result = (f'<p>{len(done)} payés sur {len(regular)} · {euro(sum(r[2] for r in done))}</p>'
-              '<div class="seg">' + '<i class="y"></i>' * len(done) + "<i></i>" * len(todo) + "</div>")
-    for title, group, paid in (("Payés", done, True),
-                               ("À venir" if current else "Non payés", todo, False)):
-        if not group:
-            continue
-        result += f'<p>{title}</p><div class="grid">'
-        for item, name, used, budget, target, _ in group:
-            value = euro(used) if paid else (euro(budget) if budget else "—")
-            note = f"prévu {target}" if paid and budget else ("" if budget else target)
-            result += (f'<div class="tile{" paid" if paid else ""}"><div>{name}'
-                       f'{" ✓" if paid else ""}</div><strong>{value}</strong><small>{note}</small></div>')
-        result += "</div>"
+GROUP_ORDER = {"obligatoire": 0, "preferable": 1, "plaisir": 2}
+
+
+def compact_html(regular, current) -> str:
+    """Paiements réguliers en tuiles fines sur deux colonnes."""
+    remaining, segments, tiles = 0, "", ""
+    for _, name, used, budget, _, _ in regular:
+        remaining += max(budget - used, 0)
+        partial = budget and 0 < used < budget - 0.005
+        share = min(used / budget, 1) * 100 if partial else (100 if used else 0)
+        state = "partial" if partial else "paid" if used else ""
+        mark = "◐" if partial else "✓" if used else "○"
+        if partial:
+            amount = f"{euro(used)} / {euro(budget)}"
+        else:
+            amount = euro(used) if used else euro(budget) if budget else "—"
+        segments += f'<i style="--part:{share:.0f}%"></i>'
+        tiles += (f'<div class="thin {state}" style="--part:{share:.0f}%">'
+                  f'<span>{mark} {name}</span><strong>{amount}</strong></div>')
+    label = "Reste à venir" if current else "Reste non payé"
+    return (f'<p>{label} : {euro(remaining)}</p><div class="seg part">{segments}</div>'
+            f'<div class="compact">{tiles}</div>')
+
+
+def payments_detail(regular) -> str:
     detail = ""
-    for _, name, used, _, _, rows in done + todo:
+    for _, name, used, _, _, rows in regular:
         detail += f'<div class="line head"><span>{name}</span><span>{euro(used)}</span></div>'
         for row in sorted(rows, key=lambda r: r["date"]):
             detail += (f'<div class="line op"><span>{row["date"]:%d/%m} · '
@@ -1396,7 +1404,7 @@ def tiles_html(regular, current) -> str:
                        f'<span>{euro(-row["amount"])}</span></div>')
         if not rows:
             detail += "<p>Aucune opération.</p>"
-    return result + ('<details><summary><span class="show">Voir le détail des opérations</span>'
+    return ('<details><summary><span class="show">Voir le détail des opérations</span>'
                      '<span class="hide">Masquer le détail</span></summary>'
                      f'{detail}</details>')
 
@@ -1487,6 +1495,8 @@ def balances_html(balances, current) -> str:
         posts = [p for p in balances["posts"] if p["compte"] == account]
         if not posts:
             continue
+        posts.sort(key=lambda p: GROUP_ORDER.get(
+            groups.get(p["nom"]) or by_word.get(first_word(p["nom"]), ""), 3))
         total = sum(p["reste"] for p in posts)
         parts += f'<div class="line head"><span>{title}</span><span>{euro(total)}</span></div>'
         for post in posts:
@@ -1554,7 +1564,8 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current, balanc
     wanted = {k.casefold(): v for k, v in budgets.items()}
     sections = {"regulier": "", "consomme": "", "autres": ""}
     regular, consumed = [], []
-    for index, item in enumerate(items):
+    for index, item in sorted(enumerate(items),
+                              key=lambda e: GROUP_ORDER.get(e[1]["groupe"], 3)):
         budget = next((wanted[c.casefold()] for c in item["categories"]
                        if c.casefold() in wanted), 0)
         used, section = paid[index], item["section"]
@@ -1580,7 +1591,9 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current, balanc
                 amount += f" (+ {euro(outside)} hors PR)"
             sections[section] += f'<div class="line"><span>{name}</span><span>{amount}</span></div>'
 
-    sections["regulier"] = tiles_html(regular, current)
+    regular.sort(key=lambda r: GROUP_ORDER.get(r[0]["groupe"], 3))
+    consumed.sort(key=lambda c: GROUP_ORDER.get(c[5]["groupe"], 3))
+    sections["regulier"] = compact_html(regular, current) + payments_detail(regular)
     sections["consomme"] = rings_html(consumed, hierarchy)
     unknown = sum(row["category"] == UNKNOWN_CATEGORY and not row.get("internal")
                   for row in month)
@@ -1606,8 +1619,7 @@ em{{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 7px 0 3
 h1{{font-family:Georgia,serif;font-size:20px}}
 .seg{{display:flex;gap:3px;margin:6px 0 10px}}.seg i{{flex:1;height:6px;border-radius:3px;background:var(--line)}}.seg i.y{{background:#1d9e75}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:8px}}
-.tile{{border:1px dashed var(--soft);border-radius:10px;padding:10px}}.tile.paid{{border:1px solid #1d9e75;background:var(--paid)}}
-.tile strong{{display:block;font-size:18px;margin-top:4px}}small{{color:var(--soft)}}
+small{{color:var(--soft)}}
 .rings{{text-align:center}}.rings svg{{display:block;margin:4px auto}}.rings text{{fill:var(--text)}}
 summary{{cursor:pointer;color:var(--soft);font-size:12px;list-style:none;text-align:right;text-decoration:underline}}
 summary::-webkit-details-marker{{display:none}}
@@ -1618,13 +1630,18 @@ summary::-webkit-details-marker{{display:none}}
 .info[aria-expanded=true]{{background:var(--text);color:var(--card)}}
 .key{{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px}}
 .rings text.alert{{fill:#c2482b}}
+.compact{{columns:2 250px;column-gap:6px}}
+.thin{{break-inside:avoid;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;border:1px dashed var(--soft);border-radius:8px}}
+.thin strong{{white-space:nowrap}}.thin.paid{{border:1px solid #1d9e75;background:var(--paid)}}
+.thin.partial{{border:1px solid #1d9e75;background:linear-gradient(90deg,var(--paid) var(--part),transparent var(--part))}}
+.seg.part i{{background:linear-gradient(90deg,#1d9e75 var(--part),var(--line) var(--part))}}
 .ok{{background:#1d9e75}}.near{{background:#ba7517}}.over{{background:#d85a30}}
 </style></head><body>
 <section><h1>Mois de {title}</h1>
 <p>Depuis le {start:%d/%m/%Y}. Données jusqu’au {last:%d/%m/%Y}. Opérations non classées : {unknown}.</p>
 <p><em class="obligatoire"></em>Obligatoire <em class="preferable"></em>Préférable <em class="plaisir"></em>Plaisir</p></section>
-<section><h2>Paiements réguliers</h2>{sections["regulier"]}</section>
 <section><h2>Budget consommé</h2>{sections["consomme"]}</section>
+<section><h2>Paiements réguliers</h2>{sections["regulier"]}</section>
 <section><h2>Autres opérations</h2><p>Payé ce mois / provision disponible</p>{others}</section>
 <section><h2>Provisions, Enveloppes et Epargnes</h2>{balances_html(balances, current)}</section>
 </body></html>"""
