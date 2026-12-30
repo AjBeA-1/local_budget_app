@@ -1370,6 +1370,50 @@ def first_word(name: str) -> str:
     return re.split(r"\W+", name.casefold().strip())[0]
 
 
+def tiles_html(regular, current) -> str:
+    """Paiements réguliers en tuiles : payés d'abord, puis le reste."""
+    done = [r for r in regular if r[2]]
+    todo = [r for r in regular if not r[2]]
+    result = (f'<p>{len(done)} payés sur {len(regular)} · {euro(sum(r[2] for r in done))}</p>'
+              '<div class="seg">' + '<i class="y"></i>' * len(done) + "<i></i>" * len(todo) + "</div>")
+    for title, group, paid in (("Payés", done, True),
+                               ("À venir" if current else "Non payés", todo, False)):
+        if not group:
+            continue
+        result += f'<p>{title}</p><div class="grid">'
+        for item, name, used, budget, target in group:
+            value = euro(used) if paid else (euro(budget) if budget else "—")
+            note = f"prévu {target}" if paid and budget else ("" if budget else target)
+            result += (f'<div class="tile{" paid" if paid else ""}"><div>{name}'
+                       f'{" ✓" if paid else ""}</div><strong>{value}</strong><small>{note}</small></div>')
+        result += "</div>"
+    return result
+
+
+def rings_html(consumed) -> str:
+    """Budget consommé en anneaux, avec le restant au centre."""
+    with_budget = [c for c in consumed if c[2]]
+    result = (f'<p>{euro(sum(c[1] for c in with_budget))} sur '
+              f'{euro(sum(c[2] for c in with_budget))}</p><div class="grid rings">')
+    for name, used, budget, target in consumed:
+        ratio = used / budget if budget else 0
+        color = "#c2482b" if ratio > 1 else "#ba7517" if ratio > 0.8 else "#1d9e75"
+        if not budget:
+            value, caption = used, "dépensés"
+        else:
+            value, caption = abs(budget - used), "de trop" if ratio > 1 else "restants"
+        arc = (f'<circle cx="60" cy="60" r="52" fill="none" stroke="{color}" stroke-width="10" '
+               f'pathLength="100" stroke-dasharray="{min(ratio, 1) * 100:.1f} 100" '
+               'transform="rotate(-90 60 60)"/>') if ratio > 0 else ""
+        result += (
+            '<div><svg width="120" height="120" viewBox="0 0 120 120">'
+            '<circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="10"/>'
+            f'{arc}<text x="60" y="60" text-anchor="middle" font-size="15" font-weight="600">{euro(value)}</text>'
+            f'<text x="60" y="78" text-anchor="middle" font-size="11">{caption}</text></svg>'
+            f'<div>{name}</div><small>{euro(used)} / {target}</small></div>')
+    return result + "</div>"
+
+
 def balances_html(balances, current) -> str:
     """Partie « Soldes » : les mêmes chiffres que dans l'application."""
     groups = {name: group for name, group, *_ in DASHBOARD_ITEMS}
@@ -1442,6 +1486,7 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current, balanc
 
     wanted = {k.casefold(): v for k, v in budgets.items()}
     sections = {"regulier": "", "consomme": "", "autres": ""}
+    regular, consumed = [], []
     for index, item in enumerate(items):
         budget = next((wanted[c.casefold()] for c in item["categories"]
                        if c.casefold() in wanted), 0)
@@ -1449,15 +1494,9 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current, balanc
         name = f'<em class="{item["groupe"]}"></em>{html.escape(item["nom"])}'
         target = euro(budget) if budget else "budget à définir"
         if section == "regulier":
-            mark = "✓" if used else "○"
-            sections[section] += (f'<div class="line"><span>{mark} {name}</span>'
-                                  f'<span>{euro(used)} / {target}</span></div>')
+            regular.append((item, name, used, budget, target))
         elif section == "consomme":
-            ratio = used / budget if budget else 0
-            state = "over" if ratio > 1 else "near" if ratio > 0.8 else "ok"
-            sections[section] += (
-                f'<div class="line"><span>{name}</span><span>{euro(used)} / {target}</span></div>'
-                f'<div class="track"><b class="{state}" style="width:{min(ratio, 1) * 100:.0f}%"></b></div>')
+            consumed.append((name, used, budget, target))
         elif used or any(p["compte"] == "PR" and p["nom"] == item["nom"] and p["paye"]
                          for p in balances["posts"]):
             linked = [p for p in balances["posts"]
@@ -1474,6 +1513,8 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current, balanc
                 amount += f" (+ {euro(outside)} hors PR)"
             sections[section] += f'<div class="line"><span>{name}</span><span>{amount}</span></div>'
 
+    sections["regulier"] = tiles_html(regular, current)
+    sections["consomme"] = rings_html(consumed)
     unknown = sum(row["category"] == UNKNOWN_CATEGORY and not row.get("internal")
                   for row in month)
     others = sections["autres"] or "<p>Aucune opération ce mois.</p>"
@@ -1482,8 +1523,8 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current, balanc
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tableau de bord : {title}</title>
 <style>
-:root{{color-scheme:light dark;--bg:#f4f5f5;--card:#fff;--text:#1d2224;--soft:#667075;--line:#d8dcde}}
-@media (prefers-color-scheme:dark){{:root{{--bg:#181b1c;--card:#222627;--text:#eceeee;--soft:#a0a8ab;--line:#3a4042}}}}
+:root{{color-scheme:light dark;--bg:#f0eee6;--card:#faf9f5;--text:#3d3929;--soft:#73705f;--line:#e3dfd3;--paid:#e4eee3}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#262624;--card:#30302e;--text:#f0eee6;--soft:#b0ada0;--line:#46453f;--paid:#2c3b30}}}}
 body{{margin:0 auto;max-width:680px;padding:20px;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif}}
 section{{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}}
 h1,h2{{font-size:16px;margin:0 0 8px}}p{{color:var(--soft);margin:4px 0}}
@@ -1495,6 +1536,12 @@ em{{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 7px 0 3
 .track b{{display:block;height:100%;border-radius:4px}}
 .head{{font-weight:600;margin-top:10px;border-bottom:1px solid var(--line)}}
 .sub{{color:var(--soft);font-size:12px;margin:-6px 0 4px 18px}}.neg{{color:#d85a30;font-weight:600}}
+h1{{font-family:Georgia,serif;font-size:20px}}
+.seg{{display:flex;gap:3px;margin:6px 0 10px}}.seg i{{flex:1;height:6px;border-radius:3px;background:var(--line)}}.seg i.y{{background:#1d9e75}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:8px}}
+.tile{{border:1px dashed var(--soft);border-radius:10px;padding:10px}}.tile.paid{{border:1px solid #1d9e75;background:var(--paid)}}
+.tile strong{{display:block;font-size:18px;margin-top:4px}}small{{color:var(--soft)}}
+.rings{{text-align:center}}.rings svg{{display:block;margin:4px auto}}.rings text{{fill:var(--text)}}
 .ok{{background:#1d9e75}}.near{{background:#ba7517}}.over{{background:#d85a30}}
 </style></head><body>
 <section><h1>Mois de {title}</h1>
