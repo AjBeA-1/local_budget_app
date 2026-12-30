@@ -1381,37 +1381,100 @@ def tiles_html(regular, current) -> str:
         if not group:
             continue
         result += f'<p>{title}</p><div class="grid">'
-        for item, name, used, budget, target in group:
+        for item, name, used, budget, target, _ in group:
             value = euro(used) if paid else (euro(budget) if budget else "—")
             note = f"prévu {target}" if paid and budget else ("" if budget else target)
             result += (f'<div class="tile{" paid" if paid else ""}"><div>{name}'
                        f'{" ✓" if paid else ""}</div><strong>{value}</strong><small>{note}</small></div>')
         result += "</div>"
-    return result
+    detail = ""
+    for _, name, used, _, _, rows in done + todo:
+        detail += f'<div class="line head"><span>{name}</span><span>{euro(used)}</span></div>'
+        for row in sorted(rows, key=lambda r: r["date"]):
+            detail += (f'<div class="line op"><span>{row["date"]:%d/%m} · '
+                       f'{html.escape(tag(row) + row["label"])}</span>'
+                       f'<span>{euro(-row["amount"])}</span></div>')
+        if not rows:
+            detail += "<p>Aucune opération.</p>"
+    return result + ('<details><summary><span class="show">Voir le détail des opérations</span>'
+                     '<span class="hide">Masquer le détail</span></summary>'
+                     f'{detail}</details>')
 
 
-def rings_html(consumed) -> str:
-    """Budget consommé en anneaux, avec le restant au centre."""
+SUB_COLORS = ("#d99a2b", "#3b7dd8", "#b0528f", "#7a5c3e", "#2aa7b8", "#7f77dd", "#c2482b", "#8a9a2f")
+
+
+def split_by_subcategory(rows, item, hierarchy) -> list[tuple[str, list]]:
+    """Catégorie principale d'abord, puis chaque sous-catégorie directe."""
+    wanted = {c.casefold() for c in item["categories"]}
+    groups = defaultdict(list)
+    for row in rows:
+        category, chain = row["category"], []
+        while category and category not in chain:
+            chain.append(category)
+            category = hierarchy.get(category)
+        top = max((i for i, c in enumerate(chain) if c.casefold() in wanted), default=0)
+        groups[chain[top - 1] if top else ""].append(row)
+    return sorted(groups.items(), key=lambda g: g[0].casefold())
+
+
+def rings_html(consumed, hierarchy) -> str:
+    """Budget consommé en anneaux, découpés par sous-catégorie s'il y en a."""
     with_budget = [c for c in consumed if c[2]]
-    result = (f'<p>{euro(sum(c[1] for c in with_budget))} sur '
-              f'{euro(sum(c[2] for c in with_budget))}</p><div class="grid rings">')
-    for name, used, budget, target in consumed:
+    head = (f'<p>{euro(sum(c[1] for c in with_budget))} sur '
+            f'{euro(sum(c[2] for c in with_budget))}</p>')
+    plain, legends, detail = "", "", ""
+    for name, used, budget, target, rows, item in consumed:
+        groups = split_by_subcategory(rows, item, hierarchy)
+        split = any(sub for sub, _ in groups)
+        main = "Courses" if item["nom"] == "Alimentation" else "Catégorie principale"
         ratio = used / budget if budget else 0
-        color = "#c2482b" if ratio > 1 else "#ba7517" if ratio > 0.8 else "#1d9e75"
+        over = ratio > 1
         if not budget:
             value, caption = used, "dépensés"
         else:
-            value, caption = abs(budget - used), "de trop" if ratio > 1 else "restants"
-        arc = (f'<circle cx="60" cy="60" r="52" fill="none" stroke="{color}" stroke-width="10" '
-               f'pathLength="100" stroke-dasharray="{min(ratio, 1) * 100:.1f} 100" '
-               'transform="rotate(-90 60 60)"/>') if ratio > 0 else ""
-        result += (
+            value, caption = abs(budget - used), "de trop" if over else "restants"
+        scale = max(budget, used) or 1
+        color = "#c2482b" if over else "#ba7517" if ratio > 0.8 else "#1d9e75"
+        arcs, legend, offset, position = "", "", 0.0, 0
+        detail += f'<div class="line head"><span>{name}</span><span>{euro(used)}</span></div>'
+        for sub, lines in groups:
+            amount = -sum(r["amount"] for r in lines)
+            if split:
+                color = SUB_COLORS[position % len(SUB_COLORS)] if sub else "#1d9e75"
+                position += bool(sub)
+                label = html.escape(sub or main)
+                legend += (f'<div class="line"><span><b class="key" style="background:{color}"></b>{label}</span>'
+                           f'<span>{euro(amount)} · {amount / used * 100:.0f} %</span></div>')
+                detail += f'<div class="line op"><strong>{label}</strong><strong>{euro(amount)}</strong></div>'
+            part = amount / scale * 1000
+            arcs += (f'<circle cx="60" cy="60" r="52" fill="none" stroke="{color}" stroke-width="10" '
+                     f'pathLength="1000" stroke-dasharray="{part:.1f} 1000" stroke-dashoffset="{-offset:.1f}" '
+                     'transform="rotate(-90 60 60)"/>')
+            offset += part
+            for row in sorted(lines, key=lambda r: r["date"]):
+                detail += (f'<div class="line op"><span>{row["date"]:%d/%m} · '
+                           f'{html.escape(tag(row) + row["label"])}</span>'
+                           f'<span>{euro(-row["amount"])}</span></div>')
+        if not rows:
+            detail += "<p>Aucune opération.</p>"
+        info = ""
+        if split:
+            key = f"legende{len(legends)}"
+            info = (f'<button class="info" title="Détail des sous-catégories" aria-expanded="false" '
+                    f'onclick="var e=document.getElementById(\'{key}\');e.hidden=!e.hidden;'
+                    'this.setAttribute(\'aria-expanded\',!e.hidden)">i</button>')
+            legends += f'<div id="{key}" class="legend" hidden><strong>{name}</strong>{legend}</div>'
+        plain += (
             '<div><svg width="120" height="120" viewBox="0 0 120 120">'
             '<circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="10"/>'
-            f'{arc}<text x="60" y="60" text-anchor="middle" font-size="15" font-weight="600">{euro(value)}</text>'
-            f'<text x="60" y="78" text-anchor="middle" font-size="11">{caption}</text></svg>'
-            f'<div>{name}</div><small>{euro(used)} / {target}</small></div>')
-    return result + "</div>"
+            f'{arcs}<text x="60" y="60" text-anchor="middle" font-size="15" font-weight="600"'
+            f'{" class=alert" if over else ""}>{euro(value)}</text>'
+            f'<text x="60" y="76" text-anchor="middle" font-size="10">{caption}</text></svg>'
+            f'<div>{name}{info}</div><small>{euro(used)} / {target}</small></div>')
+    return (head + f'<div class="rings"><div class="grid">{plain}</div></div>{legends}'
+            '<details><summary><span class="show">Voir le détail des opérations</span>'
+            f'<span class="hide">Masquer le détail</span></summary>{detail}</details>')
 
 
 def balances_html(balances, current) -> str:
@@ -1467,6 +1530,7 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current, balanc
         return None
 
     paid, before = defaultdict(float), defaultdict(float)
+    operations = defaultdict(list)
     for row in rows:
         if row["amount"] >= 0:
             continue
@@ -1474,11 +1538,14 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current, balanc
         if row.get("internal"):
             index = next((i for i, item in enumerate(items)
                           if item["section"] == "regulier" and (
-                              i == index or item["nom"].casefold() in row["label"].casefold())), None)
+                              i == index or re.search(
+                              r"(?<!\w)" + re.escape(item["nom"]) + r"(?!\w)",
+                              row["label"], re.IGNORECASE))), None)
         if index is None:
             continue
         if row.get("period") == period_key:
             paid[index] -= row["amount"]
+            operations[index].append(row)
         elif "period_start" in row and row["period_start"] < start:
             shifted = row["period_start"] + timedelta(days=15)
             if f"{shifted:%Y-%m}" >= items[index].get("debut", "9999"):
@@ -1494,9 +1561,9 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current, balanc
         name = f'<em class="{item["groupe"]}"></em>{html.escape(item["nom"])}'
         target = euro(budget) if budget else "budget à définir"
         if section == "regulier":
-            regular.append((item, name, used, budget, target))
+            regular.append((item, name, used, budget, target, operations[index]))
         elif section == "consomme":
-            consumed.append((name, used, budget, target))
+            consumed.append((name, used, budget, target, operations[index], item))
         elif used or any(p["compte"] == "PR" and p["nom"] == item["nom"] and p["paye"]
                          for p in balances["posts"]):
             linked = [p for p in balances["posts"]
@@ -1514,7 +1581,7 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current, balanc
             sections[section] += f'<div class="line"><span>{name}</span><span>{amount}</span></div>'
 
     sections["regulier"] = tiles_html(regular, current)
-    sections["consomme"] = rings_html(consumed)
+    sections["consomme"] = rings_html(consumed, hierarchy)
     unknown = sum(row["category"] == UNKNOWN_CATEGORY and not row.get("internal")
                   for row in month)
     others = sections["autres"] or "<p>Aucune opération ce mois.</p>"
@@ -1542,6 +1609,15 @@ h1{{font-family:Georgia,serif;font-size:20px}}
 .tile{{border:1px dashed var(--soft);border-radius:10px;padding:10px}}.tile.paid{{border:1px solid #1d9e75;background:var(--paid)}}
 .tile strong{{display:block;font-size:18px;margin-top:4px}}small{{color:var(--soft)}}
 .rings{{text-align:center}}.rings svg{{display:block;margin:4px auto}}.rings text{{fill:var(--text)}}
+summary{{cursor:pointer;color:var(--soft);font-size:12px;list-style:none;text-align:right;text-decoration:underline}}
+summary::-webkit-details-marker{{display:none}}
+.hide,details[open] .show{{display:none}}details[open] .hide{{display:inline}}
+.op{{font-size:12px;color:var(--soft);line-height:1.8;overflow-wrap:anywhere}}
+.legend{{border-top:1px solid var(--line);margin:4px 0 10px;padding-top:8px}}
+.info{{width:18px;height:18px;margin-left:6px;padding:0;border-radius:50%;border:1px solid var(--soft);background:none;color:var(--soft);font:italic 12px Georgia,serif;cursor:pointer}}
+.info[aria-expanded=true]{{background:var(--text);color:var(--card)}}
+.key{{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px}}
+.rings text.alert{{fill:#c2482b}}
 .ok{{background:#1d9e75}}.near{{background:#ba7517}}.over{{background:#d85a30}}
 </style></head><body>
 <section><h1>Mois de {title}</h1>
