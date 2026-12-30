@@ -1735,6 +1735,67 @@ def compute_balances(rows, period_key, config, hierarchy) -> dict:
     return {"posts": posts, "outside": outside, "balance": balance, "start": start}
 
 
+def combine_dashboards(pages: list[tuple[str, str]], selected: str, ongoing: bool) -> str:
+    """Une seule page : menu des mois à gauche, un tableau de bord par mois."""
+    menu, views, year = "", "", ""
+    for index, (key, page) in enumerate(pages):
+        title = page.split("<title>Tableau de bord : ", 1)[1].split("</title>", 1)[0]
+        month, this_year = title.rsplit(" ", 1)
+        if this_year != year:
+            year = this_year
+            menu += f'<div class="year">{year}</div>'
+        body = page.split("<body>", 1)[1].rsplit("</body>", 1)[0]
+        # identifiants distincts d'un mois à l'autre
+        body = body.replace('id="legende', f'id="m{index}-legende').replace(
+            "getElementById('legende", f"getElementById('m{index}-legende")
+        current = key == selected
+        dot = " <span title='En cours'>●</span>" if index == 0 and ongoing else ""
+        menu += (f'<button data-month="{index}" aria-current="{str(current).lower()}">'
+                 f'{month.capitalize()}{dot}</button>')
+        views += f'<div class="month" id="month{index}"{"" if current else " hidden"}>{body}</div>'
+    head = pages[0][1].split("<body>", 1)[0].replace("</style>", """
+body{max-width:880px;display:flex;gap:12px;align-items:flex-start}
+nav{width:130px;flex:none;position:sticky;top:12px;max-height:90vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px}
+nav .year{font-size:12px;color:var(--soft);margin:6px 8px 2px}
+nav button{display:block;width:100%;border:0;background:none;color:var(--text);font:inherit;text-align:left;padding:6px 8px;border-radius:8px;cursor:pointer;white-space:nowrap}
+nav button[aria-current=true]{background:var(--text);color:var(--card);font-weight:600}
+main{flex:1;min-width:0}
+@media (max-width:700px){body{display:block}nav{width:auto;display:flex;align-items:center;margin-bottom:12px;z-index:1}nav button{width:auto}}
+</style>""")
+    script = """<script>
+document.querySelectorAll('nav button').forEach(function(button){button.onclick=function(){
+document.querySelectorAll('nav button').forEach(function(b){b.setAttribute('aria-current',b===button)});
+document.querySelectorAll('.month').forEach(function(m){m.hidden=m.id!=='month'+button.dataset.month});
+window.scrollTo(0,0)}})
+</script>"""
+    return f'{head}<body><nav aria-label="Mois">{menu}</nav><main>{views}</main>{script}</body></html>'
+
+
+def build_monthly_dashboard(rows, keys, selected, latest_is_current, hierarchy,
+                            budgets, items, config) -> str:
+    """keys : périodes, de la plus récente à la plus ancienne."""
+    first_start = min((p["date"] for p in config["postes"]), default="")
+    hidden = set(config.get("masques", []))
+    pages = []
+    for index, key in enumerate(keys):
+        start = next(r["period_start"] for r in rows if r.get("period") == key)
+        available = f"{start:%Y-%m-%d}" >= first_start
+        balances = {"posts": [], "balance": None}
+        if available:
+            balances = compute_balances(rows, key, config, hierarchy)
+            balances["posts"] = [p for p in balances["posts"]
+                                 if not (p["compte"] == "N26" and p["nom"] in hidden)]
+        page = build_dashboard(rows, key, hierarchy, budgets, items,
+                               index == 0 and latest_is_current, balances)
+        if not available:
+            page = page.replace(
+                "<h2>Provisions, Enveloppes et Epargnes</h2>",
+                "<h2>Provisions, Enveloppes et Epargnes</h2>"
+                "<p>Non disponible : ce mois précède tes montants de départ.</p>")
+        pages.append((key, page))
+    return combine_dashboards(pages, selected, latest_is_current)
+
+
 class BudgetApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
@@ -3661,20 +3722,17 @@ class BudgetApp(tk.Tk):
             return
         path = self.import_directory / "tableau_de_bord.html"
         try:
-            config = load_balance_config(period_key)
-            balances = compute_balances(self.rows + self.internal_rows, period_key, config,
-                                        self.learning.get("category_hierarchy", {}))
-            balances["posts"] = [
-                p for p in balances["posts"]
-                if not (p["compte"] == "N26" and p["nom"] in config.get("masques", []))]
-            report = build_dashboard(
+            keys = sorted({r["period"] for r in self.rows if r.get("period")}, reverse=True)
+            latest = keys[0]
+            report = build_monthly_dashboard(
                 self.rows + self.internal_rows,
+                keys,
                 period_key,
+                self.period_labels.get(latest, "").endswith("(en cours)"),
                 self.learning.get("category_hierarchy", {}),
                 self.categories_budgets,
                 load_dashboard_config(),
-                self.month_var.get().endswith("(en cours)"),
-                balances,
+                load_balance_config(latest),
             )
             path.write_text(report, encoding="utf-8")
             subprocess.run(["open", str(path)], check=True, timeout=10)
