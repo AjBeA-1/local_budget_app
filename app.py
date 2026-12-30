@@ -1366,7 +1366,38 @@ def load_dashboard_config() -> list[dict]:
     return json.loads(DASHBOARD_FILE.read_text(encoding="utf-8"))
 
 
-def build_dashboard(rows, period_key, hierarchy, budgets, items, current) -> str:
+def first_word(name: str) -> str:
+    return re.split(r"\W+", name.casefold().strip())[0]
+
+
+def balances_html(balances, current) -> str:
+    """Partie « Soldes » : les mêmes chiffres que dans l'application."""
+    groups = {name: group for name, group, *_ in DASHBOARD_ITEMS}
+    by_word = {first_word(name): group for name, group, *_ in DASHBOARD_ITEMS}
+    parts = ""
+    for account, title in (("N26", "Enveloppes N26"), ("PR", "Provisions PR"),
+                           ("Épargne", "Épargne")):
+        posts = [p for p in balances["posts"] if p["compte"] == account]
+        if not posts:
+            continue
+        total = sum(p["reste"] for p in posts)
+        parts += f'<div class="line head"><span>{title}</span><span>{euro(total)}</span></div>'
+        for post in posts:
+            group = groups.get(post["nom"]) or by_word.get(first_word(post["nom"]), "")
+            color = "neg" if round(post["reste"], 2) < 0 else ""
+            parts += (
+                f'<div class="line"><span><em class="{group}"></em>{html.escape(post["nom"])}</span>'
+                f'<span class="{color}">{euro(post["reste"])}</span></div>'
+                f'<div class="sub">entré {euro(post["entre"])} · dépensé {euro(post["paye"])}</div>')
+        if account == "PR" and current and balances["balance"] is not None:
+            rest = balances["balance"] - total
+            color = "neg" if round(rest, 2) < 0 else ""
+            parts += (f'<div class="line"><span>Non réparti (solde PR {euro(balances["balance"])})</span>'
+                      f'<span class="{color}">{euro(rest)}</span></div>')
+    return parts
+
+
+def build_dashboard(rows, period_key, hierarchy, budgets, items, current, balances) -> str:
     """Tableau de bord du mois : paiements, budgets et provisions."""
     month = [row for row in rows if row.get("period") == period_key]
     start = month[0]["period_start"]
@@ -1427,12 +1458,21 @@ def build_dashboard(rows, period_key, hierarchy, budgets, items, current) -> str
             sections[section] += (
                 f'<div class="line"><span>{name}</span><span>{euro(used)} / {target}</span></div>'
                 f'<div class="track"><b class="{state}" style="width:{min(ratio, 1) * 100:.0f}%"></b></div>')
-        elif used:
-            year, first = map(int, item["debut"].split("-"))
-            months = max((reference.year - year) * 12 + reference.month - first + 1, 0)
-            available = item["solde_initial"] + budget * months - before[index]
-            sections[section] += (f'<div class="line"><span>{name}</span>'
-                                  f'<span>{euro(used)} / {euro(available)}</span></div>')
+        elif used or any(p["compte"] == "PR" and p["nom"] == item["nom"] and p["paye"]
+                         for p in balances["posts"]):
+            linked = [p for p in balances["posts"]
+                      if (p["compte"] == "PR" and p["nom"] == item["nom"])
+                      or (p["compte"] == "N26" and first_word(p["nom"]) == first_word(item["nom"]))]
+            outside = 0
+            if any(p["compte"] == "PR" for p in linked):
+                from_pr = sum(p["paye"] for p in linked)
+                used, outside = from_pr, max(used - from_pr, 0)
+            amount = euro(used)
+            if linked:
+                amount += f' / {euro(sum(p["debut"] + p["entre"] for p in linked))}'
+            if round(outside, 2) > 0:
+                amount += f" (+ {euro(outside)} hors PR)"
+            sections[section] += f'<div class="line"><span>{name}</span><span>{amount}</span></div>'
 
     unknown = sum(row["category"] == UNKNOWN_CATEGORY and not row.get("internal")
                   for row in month)
@@ -1453,6 +1493,8 @@ em{{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 7px 0 3
 .obligatoire{{background:#d85a30}}.preferable{{background:#7f77dd}}.plaisir{{background:#1d9e75}}
 .track{{height:8px;border-radius:4px;background:var(--line);margin:2px 0 12px}}
 .track b{{display:block;height:100%;border-radius:4px}}
+.head{{font-weight:600;margin-top:10px;border-bottom:1px solid var(--line)}}
+.sub{{color:var(--soft);font-size:12px;margin:-6px 0 4px 18px}}.neg{{color:#d85a30;font-weight:600}}
 .ok{{background:#1d9e75}}.near{{background:#ba7517}}.over{{background:#d85a30}}
 </style></head><body>
 <section><h1>Mois de {title}</h1>
@@ -1461,6 +1503,7 @@ em{{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 7px 0 3
 <section><h2>Paiements réguliers</h2>{sections["regulier"]}</section>
 <section><h2>Budget consommé</h2>{sections["consomme"]}</section>
 <section><h2>Autres opérations</h2><p>Payé ce mois / provision disponible</p>{others}</section>
+<section><h2>Provisions, Enveloppes et Epargnes</h2>{balances_html(balances, current)}</section>
 </body></html>"""
 
 
@@ -1779,7 +1822,7 @@ class BudgetApp(tk.Tk):
             command=self.toggle_internal_section,
         )
         self.internal_button.grid(row=1, column=2, sticky="ew", padx=(0, 4), pady=2)
-        self.balance_button = ttk.Button(toggle_row, text="▶ Soldes", command=self.toggle_balances)
+        self.balance_button = ttk.Button(toggle_row, text="▶ Provisions, Enveloppes et Epargnes", command=self.toggle_balances)
         self.balance_button.grid(row=2, column=0, sticky="ew", padx=(0, 4), pady=2)
 
         self.category_management_frame = ttk.LabelFrame(
@@ -2138,7 +2181,7 @@ class BudgetApp(tk.Tk):
                    command=self.restore_internal).pack(anchor="e", pady=(8, 0))
         self.internal_options = {}
 
-        self.balance_frame = ttk.LabelFrame(main, text="Soldes de la période", padding=8)
+        self.balance_frame = ttk.LabelFrame(main, text="Provisions, Enveloppes et Epargnes", padding=8)
         self.balance_info = tk.StringVar()
         ttk.Label(self.balance_frame, textvariable=self.balance_info).pack(anchor="w")
         self.balance_tree = ttk.Treeview(
@@ -2698,10 +2741,10 @@ class BudgetApp(tk.Tk):
     def toggle_balances(self) -> None:
         if self.balance_frame.winfo_ismapped():
             self.balance_frame.pack_forget()
-            self.balance_button.configure(text="▶ Soldes")
+            self.balance_button.configure(text="▶ Provisions, Enveloppes et Epargnes")
         else:
             self.balance_frame.pack(before=self.output_frame, fill="x", pady=(0, 14))
-            self.balance_button.configure(text="▼ Soldes")
+            self.balance_button.configure(text="▼ Provisions, Enveloppes et Epargnes")
             self.refresh_balances()
 
     def refresh_balances(self) -> None:
@@ -2719,7 +2762,7 @@ class BudgetApp(tk.Tk):
             data = compute_balances(self.rows + self.internal_rows, period_key, config,
                                     self.learning.get("category_hierarchy", {}))
         except (OSError, ValueError, KeyError, IndexError) as exc:
-            self.balance_info.set(f"Soldes indisponibles : {exc}")
+            self.balance_info.set(f"Provisions, Enveloppes et Epargnes indisponibles : {exc}")
             return
         for account, title in (("PR", "Provisions PR"), ("N26", "Enveloppes N26"),
                                ("Épargne", "Épargne")):
@@ -3478,6 +3521,12 @@ class BudgetApp(tk.Tk):
             return
         path = self.import_directory / "tableau_de_bord.html"
         try:
+            config = load_balance_config(period_key)
+            balances = compute_balances(self.rows + self.internal_rows, period_key, config,
+                                        self.learning.get("category_hierarchy", {}))
+            balances["posts"] = [
+                p for p in balances["posts"]
+                if not (p["compte"] == "N26" and p["nom"] in config.get("masques", []))]
             report = build_dashboard(
                 self.rows + self.internal_rows,
                 period_key,
@@ -3485,6 +3534,7 @@ class BudgetApp(tk.Tk):
                 self.categories_budgets,
                 load_dashboard_config(),
                 self.month_var.get().endswith("(en cours)"),
+                balances,
             )
             path.write_text(report, encoding="utf-8")
             subprocess.run(["open", str(path)], check=True, timeout=10)
