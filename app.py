@@ -8,6 +8,7 @@ import html
 import json
 import os
 import re
+from difflib import SequenceMatcher
 import subprocess
 import sys
 import tkinter as tk
@@ -990,6 +991,8 @@ def mark_account_transfers(rows: list[dict]) -> None:
 def tag(row: dict) -> str:
     space = row.get("space", "")
     detail = f" · {space}" if space and space.casefold() != "compte courant" else ""
+    if row.get("funded_by"):
+        detail = f" · {row['funded_by']}"
     return f"[{row.get('account', '?')}{detail}] "
 
 
@@ -1015,6 +1018,101 @@ def has_clean_label(row: dict[str, str]) -> bool:
     raw = next((value for header, value in row.items()
                 if header.casefold() in ("libellé", "libelle")), "")
     return bool(raw) and normalize_label(row["__label"]) != normalize_label(raw)
+
+
+def similar_names(first: str, second: str) -> bool:
+    a, b = (re.sub(r"[^a-z0-9]", "", normalize_label(x)) for x in (first, second))
+    return bool(a and b) and (a in b or b in a or SequenceMatcher(None, a, b).ratio() >= 0.6)
+
+
+def card_key(row: dict) -> str:
+    return f'{row["account"]}|{row["date"]:%Y-%m-%d}|{row["amount"]:.2f}|{row["label"]}'
+
+
+def csv_line(row: dict) -> str:
+    """Ligne d'origine du CSV N26, pour montrer ce qui a été réuni."""
+    text = (f'{row["date"]:%d/%m} · {row["space"] or "Compte courant"} · '
+            f'{row["label"]} · {euro(row["amount"])}')
+    return text + (f' · « {row["reference"]} »' if row.get("reference") else "")
+
+
+def link_envelope_payments(rows: list[dict], data: dict, learning: dict) -> None:
+    """N26 : un transfert d'enveloppe avec référence est un achat, compté une seule fois.
+
+    data["envelope_choices"] contient les choix manuels, prioritaires sur les règles.
+    """
+    main = "compte courant"
+    choices = data.get("envelope_choices", {})
+    transfers = [r for r in rows if r["account"] == "N26" and r["internal"]
+                 and "transfer" in r["type"].casefold()]
+    envelope_side = [r for r in transfers if r["space"].casefold() not in ("", main)
+                     and r["label"].casefold() == main]
+    used_mirrors, used_cards, pairs = set(), set(), []
+    for line in sorted(envelope_side, key=lambda r: r["date"]):
+        mirror = next((m for m in transfers if m["space"].casefold() in ("", main)
+                       and id(m) not in used_mirrors and m["date"] == line["date"]
+                       and m["label"].strip().casefold() == line["space"].strip().casefold()
+                       and m["reference"] == line["reference"]
+                       and abs(m["amount"] + line["amount"]) < 0.005), None)
+        if mirror:
+            used_mirrors.add(id(mirror))
+            mirror["hidden"] = True
+            mirror["reason"] = "autre ligne du même transfert"
+        line["lines"] = [csv_line(r) for r in (line, mirror) if r]
+        line["key"] = "|".join((f'{line["date"]:%Y-%m-%d}', f'{line["amount"]:.2f}',
+                                line["space"], line["reference"]))
+        line["envelope"] = True
+        if line["amount"] < 0:
+            pairs.append(line)
+        else:
+            line["route"] = f'Compte courant → {line["space"]}'
+
+    cards = [r for r in rows if not r["internal"] and r["amount"] < 0]
+    reference_of = {}
+    # les choix manuels d'abord, pour que les règles ne reprennent pas leurs achats
+    for line in sorted(pairs, key=lambda r: (r["key"] not in choices, r["date"])):
+        choice = choices.get(line["key"], {})
+        reference = line["reference"]
+        meaningful = bool(reference) and normalize_label(reference) != normalize_label(line["space"])
+        mode = choice.get("mode")
+        matched = []
+        if mode == "link":
+            matched = [c for c in cards if card_key(c) in choice.get("cards", [])]
+        elif not mode and meaningful:
+            candidates = [c for c in cards if c["account"] == "N26" and id(c) not in used_cards
+                          and "presentment" in c["type"].casefold()
+                          and abs(c["amount"] - line["amount"]) < 0.005
+                          and abs((c["date"] - line["date"]).days) <= 5]
+            close = [c for c in candidates if similar_names(reference, c["label"])]
+            if len(close) == 1:
+                matched = close
+            elif candidates:
+                line["proposal"] = card_key(candidates[0])
+                line["reason"] = (f'à confirmer : achat « {candidates[0]["label"]} » du '
+                                  f'{candidates[0]["date"]:%d/%m} ?')
+                line["route"] = f'{line["space"]} → Compte courant'
+                line["label"] = reference
+                continue
+        if matched:
+            for card in matched:
+                used_cards.add(id(card))
+                card["funded_by"] = line["space"]
+                reference_of[id(card)] = reference
+            line["label"] = reference or line["label"]
+            line["reason"] = "rembourse l’achat " + ", ".join(c["label"] for c in matched)
+            line["route"] = f'{line["space"]} → Compte courant'
+        elif mode == "expense" or (not mode and meaningful):
+            line["label"] = reference or f'Paiement {line["space"]}'
+            line["internal"], line["reason"] = False, ""
+            line["pending"] = mode != "expense"
+            line["category"] = categorize(line["label"], "", learning, line["amount"], line["date"])
+        else:
+            line["route"] = f'{line["space"]} → Compte courant'
+    for card in cards:
+        if id(card) in reference_of and card["category"] == UNKNOWN_CATEGORY:
+            reference = reference_of[id(card)]
+            card["category"] = categorize(reference or card["label"], "", learning,
+                                          card["amount"], card["date"])
 
 
 def read_csv_directory(
@@ -2858,6 +2956,7 @@ class BudgetApp(tk.Tk):
                 "account": source.get("__account", "?"),
                 "space": source.get("__space", ""),
                 "type": source.get("Type", ""),
+                "reference": source.get("Payment Reference", "").strip(),
                 "balance": parse_amount(source.get("Solde (2)", "")),
                 "internal": bool(source.get("__internal")),
                 "reason": "automatique (N26)" if source.get("__internal") else "",
@@ -2867,6 +2966,7 @@ class BudgetApp(tk.Tk):
             messagebox.showerror("Aucune ligne valide", "Aucune ligne n’a pu être interprétée. Vérifiez les formats de date et montant.")
             return
         mark_account_transfers(parsed)
+        link_envelope_payments(parsed, read_learning_file(), self.learning)
         apply_internal_choices(parsed, read_learning_file())
         try:
             periods = assign_periods(

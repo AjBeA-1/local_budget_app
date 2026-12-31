@@ -42,6 +42,7 @@ def load_data(directory: Path):
             "account": source.get("__account", "?"),
             "space": source.get("__space", ""),
             "type": source.get("Type", ""),
+            "reference": source.get("Payment Reference", "").strip(),
             "balance": app.parse_amount(source.get("Solde (2)", "")),
             "internal": bool(source.get("__internal")),
             "reason": "automatique (N26)" if source.get("__internal") else "",
@@ -49,6 +50,7 @@ def load_data(directory: Path):
     if not parsed:
         raise ValueError(f"Aucune opération lisible dans {directory}")
     app.mark_account_transfers(parsed)
+    app.link_envelope_payments(parsed, app.read_learning_file(), learning)
     app.apply_internal_choices(parsed, app.read_learning_file())
     settings = app.normalize_period_trigger_settings(learning.get("period_trigger_settings"))
     periods = app.assign_periods(parsed, settings)
@@ -404,7 +406,37 @@ class Controller:
         window.load_directory(self.directory)
         window.analyze()
 
+    def envelope(self, action, keys) -> list[str]:
+        """Associer, compter comme dépense, simple virement ou retour aux règles."""
+        self.reload()
+        everything = self.window.rows + self.window.internal_rows
+        selected = [r for r in everything if operation_key(r) in keys]
+        lines = [r for r in selected if r.get("envelope") and r["amount"] < 0]
+        if not lines:
+            return ["Coche au moins une ligne de sortie d’enveloppe."]
+        data = app.read_learning_file()
+        choices = data.get("envelope_choices", {})
+        if action == "link":
+            cards = [app.card_key(r) for r in selected
+                     if not r.get("envelope") and not r["internal"] and r["amount"] < 0]
+            if not cards and len(lines) == 1 and lines[0].get("proposal"):
+                cards = [lines[0]["proposal"]]
+            if not cards:
+                return ["Coche aussi l’achat à associer."]
+            for line in lines:
+                choices[line["key"]] = {"mode": "link", "cards": cards}
+        else:
+            for line in lines:
+                if action == "auto":
+                    choices.pop(line["key"], None)
+                else:
+                    choices[line["key"]] = {"mode": action}
+        app.save_learning({"envelope_choices": choices})
+        return [f"{len(lines)} ligne(s) d’enveloppe mise(s) à jour."]
+
     def run(self, action, keys, category="", partner=False) -> list[str]:
+        if action in ("link", "expense", "transfer", "auto"):
+            return self.envelope(action, keys)
         if action not in ("learn", "once", "internal", "restore", "exclude"):
             raise ValueError("Action inconnue")
         window, done, skipped = self.window, 0, 0
@@ -439,15 +471,38 @@ class Controller:
         return result
 
 
+def operation_type(row) -> str:
+    if row.get("proposal"):
+        return "À confirmer"
+    if row["internal"]:
+        return "Virement"
+    if row.get("pending"):
+        return "Dépense (débit carte en attente)"
+    return "Dépense" if row["amount"] < 0 else "Entrée"
+
+
+def display_label(row) -> str:
+    """Nom lisible d'un mouvement d'enveloppe (le libellé d'origine reste la clé)."""
+    if not row.get("envelope") or not row["internal"] or row.get("proposal"):
+        return row["label"]
+    if row["amount"] > 0:
+        return f'Alimentation {row["space"]}'
+    if row.get("reason", "").startswith("rembourse"):
+        return f'Remboursement : {row["label"]}'
+    return f'Retrait de {row["space"]}'
+
+
 def operations_page(rows, months, learning, token) -> str:
     """Page « Opérations » : la liste suit la période choisie en haut."""
     views = {m["key"]: (m["id"], m["year"]) for m in months}
     data = [{"k": operation_key(r), "d": f'{r["date"]:%d/%m}', "s": f'{r["date"]:%Y%m%d}',
              "a": app.euro(r["amount"]), "m": r["amount"], "c": app.tag(r).strip(), "n": r["account"],
-             "l": r["label"], "g": r["category"], "i": r["internal"],
+             "l": display_label(r), "x": r.get("lines", []), "g": r["category"], "i": r["internal"],
              "r": r.get("reason", ""), "p": bool(r.get("partner")),
-             "v": views[r["period"]][0], "y": str(views[r["period"]][1])}
-            for r in sorted(rows, key=lambda r: r["date"], reverse=True) if r.get("period") in views]
+             "v": views[r["period"]][0], "y": str(views[r["period"]][1]),
+             "t": operation_type(r), "w": r.get("route", ""), "e": bool(r.get("envelope")),
+             "q": bool(r.get("proposal"))}
+            for r in sorted(rows, key=lambda r: r["date"], reverse=True) if r.get("period") in views and not r.get("hidden")]
     payload = json.dumps({"rows": data, "unknown": app.UNKNOWN_CATEGORY, "token": token},
                          ensure_ascii=False).replace("<", "\\u003c")
     categories = "".join(f'<option value="{html.escape(c)}">'
@@ -458,16 +513,19 @@ def operations_page(rows, months, learning, token) -> str:
 <div class="bar"><input type="search" id="q" placeholder="Rechercher">
 <select id="account"><option value="">Tous les comptes</option>{accounts}</select>
 <select id="status"><option value="">Toutes</option><option value="unknown">À catégoriser</option>
-<option value="internal">Mouvements internes</option></select>
+<option value="internal">Mouvements internes</option><option value="confirm">À confirmer</option></select>
 <button id="clear">Effacer les filtres</button></div>
 <div class="bar actions"><input id="category" list="categories" placeholder="Catégorie">
 <datalist id="categories">{categories}</datalist>
 <button data-action="learn">Apprendre</button><button data-action="once">Catégoriser uniquement</button>
 <button data-action="internal">Mouvement interne</button><button data-action="restore">Rétablir</button>
 <button data-action="exclude">Exclure</button></div>
+<div class="bar actions">Enveloppes : <button data-action="link">Associer</button>
+<button data-action="expense">C’est la dépense</button><button data-action="transfer">Simple virement</button>
+<button data-action="auto">Choix automatique</button></div>
 <p id="message" role="status"></p><p id="count"></p>
 <div class="table"><table><thead><tr><th><input type="checkbox" id="every" title="Tout cocher"></th>
-{''.join(f'<th>{name} <button class="col" data-col="{n}" title="Filtrer {name}">▾</button></th>' for n, name in enumerate(('Date', 'Montant', 'Compte', 'Libellé', 'Catégorie')))}</tr></thead>
+{''.join(f'<th>{name} <button class="col" data-col="{n}" title="Filtrer {name}">▾</button></th>' for n, name in enumerate(('Date', 'Montant', 'Compte', 'Libellé', 'Catégorie', 'Type')))}</tr></thead>
 <tbody id="list"></tbody></table></div><div id="menu" hidden></div></section>
 <script type="application/json" id="operations">{payload}</script>"""
 
@@ -476,18 +534,26 @@ OPERATIONS_SCRIPT = """
 var store=JSON.parse(document.getElementById('operations').textContent),checked=new Set();
 function el(id){return document.getElementById(id)}
 var saved0=JSON.parse(sessionStorage.getItem('state')||'null');
-var excluded=[0,1,2,3,4].map(function(i){return new Set(saved0&&saved0.filters?saved0.filters[i]:[])});
-function cell(r,i){return [r.d,r.a,r.c,r.l,r.i?'Interne · '+r.r:r.g][i]}
+var excluded=[0,1,2,3,4,5].map(function(i){return new Set(saved0&&saved0.filters&&saved0.filters[i]||[])});
+function cell(r,i){return [r.d,r.a,r.w||r.c,r.l,r.i?'Interne · '+r.r:r.g,r.t][i]}
 function base(){var v=el(mode).value,q=el('q').value.toLowerCase(),a=el('account').value,s=el('status').value;
 return store.rows.filter(function(r){return (mode==='m'?r.v===v:'y'+r.y===v)&&(!a||r.n===a)
 &&(!q||(r.l+' '+r.g+' '+r.a).toLowerCase().includes(q))
-&&(s==='internal'?r.i:s==='unknown'?!r.i&&r.g===store.unknown:true)})}
+&&(s==='confirm'?r.q:s==='internal'?r.i:s==='unknown'?!r.i&&r.g===store.unknown:true)})}
 function passes(r,except){return excluded.every(function(set,i){return i===except||!set.has(cell(r,i))})}
 function list(){var found=base().filter(function(r){return passes(r,-1)});
 var body=el('list');body.textContent='';checked.clear();el('every').checked=false;
 found.forEach(function(r){var tr=body.insertRow(),box=document.createElement('input');box.type='checkbox';
 box.dataset.key=r.k;box.onchange=function(){box.checked?checked.add(r):checked.delete(r)};
-tr.insertCell().appendChild(box);[0,1,2,3,4].forEach(function(i){tr.insertCell().textContent=cell(r,i)})});
+tr.insertCell().appendChild(box);[0,1,2,3,4,5].forEach(function(i){var td=tr.insertCell();
+if(i===5){var m=cell(r,5).match(/^([^(]+?)(?: \\((.*)\\))?$/),badge=make('span',m[1]);
+badge.className='badge '+({'Dépense':'dp','Virement':'vi','À confirmer':'ac','Entrée':'en'}[m[1]]||'vi');
+td.appendChild(badge);if(m[2]){var note=make('div',m[2]);note.className='note';td.appendChild(note)}return}
+td.textContent=cell(r,i);
+if(i===3&&r.x.length){var more=make('button','▸'),box2=make('div');more.className='more';box2.hidden=true;box2.className='note';
+more.title='Voir les lignes du CSV';r.x.forEach(function(t){box2.appendChild(make('div','CSV : '+t))});
+more.onclick=function(){box2.hidden=!box2.hidden;more.textContent=box2.hidden?'▸':'▾'};
+td.appendChild(more);td.appendChild(box2)}})});
 el('count').textContent=found.length+' opération(s)';
 document.querySelectorAll('.col').forEach(function(b){b.classList.toggle('active',excluded[b.dataset.col].size>0)})}
 function make(tag,text){var e=document.createElement(tag);if(text)e.textContent=text;return e}
@@ -582,6 +648,10 @@ em{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 7px 0 3p
 .bar{flex-wrap:wrap}.table{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}td:nth-child(3){white-space:nowrap;text-align:right}
 td:nth-child(5){overflow-wrap:anywhere}button:disabled{opacity:.5}
+.badge{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;white-space:nowrap}
+.badge.dp{background:#f8e4dc;color:#8a3216}.badge.vi{background:#e9e7df;color:#4f4c41}
+.badge.ac{background:#fbeccb;color:#7a5200}.badge.en{background:#e4eee3;color:#14694f}
+.note{font-size:11px;color:var(--soft)}button.more{padding:0 6px;margin-left:6px;border-radius:6px}
 button.col{padding:0 6px;border-radius:6px}button.col.active{background:var(--text);color:var(--card)}
 #menu{position:fixed;z-index:5;width:270px;max-height:340px;overflow:auto;background:var(--card);border:1px solid var(--soft);border-radius:10px;padding:8px}
 #menu[hidden]{display:none}#menu input[type=search]{width:100%;box-sizing:border-box;margin-bottom:6px}
