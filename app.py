@@ -993,6 +993,30 @@ def tag(row: dict) -> str:
     return f"[{row.get('account', '?')}{detail}] "
 
 
+def duplicate_signature(row: dict[str, str]) -> tuple:
+    """Même opération d'un export à l'autre : seul le libellé brut de la banque compte.
+
+    Le libellé suggéré, la catégorie et le commentaire peuvent changer entre deux exports.
+    """
+    raw = next((value for header, value in row.items()
+                if header.casefold() in ("libellé", "libelle") and value), "")
+    date, amount = parse_date(row["__date"]), parse_amount(row["__amount"])
+    return (
+        date.date().isoformat() if date else row["__date"],
+        f"{amount:.2f}" if amount is not None else row["__amount"],
+        row["__account"], row["__space"],
+        normalize_label(raw or row["__label"]),
+        "" if raw else normalize_label(row.get("Payment Reference", "")),
+    )
+
+
+def has_clean_label(row: dict[str, str]) -> bool:
+    """Vrai si la banque propose un libellé différent du libellé brut."""
+    raw = next((value for header, value in row.items()
+                if header.casefold() in ("libellé", "libelle")), "")
+    return bool(raw) and normalize_label(row["__label"]) != normalize_label(raw)
+
+
 def read_csv_directory(
     directory: Path,
     encoding: str = "utf-8-sig",
@@ -1015,7 +1039,7 @@ def read_csv_directory(
     headers: list[str] = []
     rows: list[dict[str, str]] = []
     errors: list[str] = []
-    seen_signatures: set[tuple[str, ...]] = set()
+    seen_signatures: dict[tuple, int] = {}  # signature -> position dans rows
     duplicate_count = 0
     for csv_path in csv_paths:
         try:
@@ -1028,14 +1052,15 @@ def read_csv_directory(
             continue
         for row in file_rows:
             normalize_row(file_headers, row, csv_path.name)
-            signature = operation_signature(row, file_headers) + (
-                row["__account"], normalize_label(row["__label"]),
-                row["__space"], normalize_label(row.get("Payment Reference", "")))
+            signature = duplicate_signature(row)
             if signature in seen_signatures:
                 duplicate_count += 1
+                position = seen_signatures[signature]
+                if has_clean_label(row) and not has_clean_label(rows[position]):
+                    rows[position] = row
                 continue
+            seen_signatures[signature] = len(rows)
             rows.append(row)
-            seen_signatures.add(signature)
         for header in file_headers:
             if header not in headers:
                 headers.append(header)
